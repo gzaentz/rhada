@@ -664,6 +664,20 @@ try {
     await page.mouse.up();
     const after = await where();
     assert.deepEqual([Math.round(after.left - before.left), Math.round(after.top - before.top)], [-30, 60]);
+    // So does the empty top of the email; its text still only selects.
+    const drag = async (x, y) => {
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + 20, y + 10, { steps: 4 });
+      await page.mouse.up();
+    };
+    const email = await page.locator('[data-draft-editor] .out').boundingBox();
+    await drag(email.x + email.width / 2, email.y + 6);
+    const moved = await where();
+    assert.deepEqual([Math.round(moved.left - after.left), Math.round(moved.top - after.top)], [20, 10]);
+    const words = await page.locator('.out div', { hasText: 'Hi Dana' }).first().boundingBox();
+    await drag(words.x + 4, words.y + words.height / 2);
+    assert.deepEqual(await where(), moved, 'dragging over the text selects it');
     await page.locator('.out div', { hasText: 'PS:' }).click({ position: { x: 4, y: 4 } });
     await page.keyboard.press('Enter');
     await page.locator('[data-draft-editor]').waitFor({ state: 'detached' });

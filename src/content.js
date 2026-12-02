@@ -47,8 +47,10 @@ const CSS = `
 .top { display: flex; align-items: flex-start; gap: 4px; padding: 13px 48px 12px 16px; }
 /* Close sits in the panel's own corner, also when the panel splits in two. */
 button.icon.close { position: absolute; top: 11px; right: 8px; z-index: 1; width: 32px; height: 32px; border-radius: 8px; }
-/* The top and bottom bars move the panel. */
-.top, .foot { cursor: grab; touch-action: none; }
+/* Any empty part of the panel moves it; the email's text stays selectable. */
+.card { cursor: grab; }
+.out { cursor: auto; }
+.top, .foot { touch-action: none; }
 .card.moving, .card.moving * { cursor: grabbing; user-select: none; }
 .mark { flex: none; margin: 4px 10px 0 0; color: var(--bright); }
 slot { display: block; flex: 1; min-width: 0; padding-top: 1px; }
@@ -1086,7 +1088,8 @@ function openPanel(body = findBody()) {
     if (!String(getSelection()).trim()) input.focus({ preventScroll: true });
   });
 
-  // Dragging the top or bottom bar moves the panel, inside the window.
+  // Dragging any empty part of the panel moves it, inside the window: not a
+  // control, not the email's text (so it can still be selected), not a scrollbar.
   const place = ({ left, top }) => {
     const box = host.getBoundingClientRect();
     host.style.left = `${Math.min(Math.max(0, left), innerWidth - box.width)}px`;
@@ -1094,27 +1097,38 @@ function openPanel(body = findBody()) {
     host.style.bottom = 'auto';
     host.style.transform = 'none';
   };
-  for (const bar of [top, foot]) {
-    bar.addEventListener('pointerdown', (e) => {
-      const target = e.composedPath()[0];
-      if (e.button !== 0 || (target instanceof Element && target.closest('button, a, select, textarea, input'))) return;
-      e.preventDefault();
-      const box = host.getBoundingClientRect();
-      const from = { x: e.clientX - box.left, y: e.clientY - box.top };
-      bar.setPointerCapture(e.pointerId);
-      card.classList.add('moving');
-      const move = (m) => place({ left: m.clientX - from.x, top: m.clientY - from.y });
-      const stop = () => {
-        bar.removeEventListener('pointermove', move);
-        card.classList.remove('moving');
-        const now = host.getBoundingClientRect();
-        spot = { left: now.left, top: now.top };
-        input.focus({ preventScroll: true });
-      };
-      bar.addEventListener('pointermove', move);
-      bar.addEventListener('lostpointercapture', stop, { once: true });
-    });
-  }
+  const grabs = (e) => {
+    const target = e.composedPath()[0];
+    if (e.button !== 0 || !(target instanceof Element)) return false;
+    if (target.closest('button, a, select, textarea, input, mark, label')) return false;
+    const box = target.getBoundingClientRect();
+    if (e.clientX >= box.left + target.clientLeft + target.clientWidth && target.scrollHeight > target.clientHeight) return false;
+    const text = target.closest('.out');
+    if (!text) return true;
+    // In the email only its padding moves the panel.
+    const pad = getComputedStyle(text);
+    const r = text.getBoundingClientRect();
+    return e.clientX < r.left + parseFloat(pad.paddingLeft) || e.clientX > r.right - parseFloat(pad.paddingRight)
+      || e.clientY < r.top + parseFloat(pad.paddingTop) || e.clientY > r.bottom - parseFloat(pad.paddingBottom);
+  };
+  card.addEventListener('pointerdown', (e) => {
+    if (!grabs(e)) return;
+    e.preventDefault();
+    const box = host.getBoundingClientRect();
+    const from = { x: e.clientX - box.left, y: e.clientY - box.top };
+    card.setPointerCapture(e.pointerId);
+    card.classList.add('moving');
+    const move = (m) => place({ left: m.clientX - from.x, top: m.clientY - from.y });
+    const stop = () => {
+      card.removeEventListener('pointermove', move);
+      card.classList.remove('moving');
+      const now = host.getBoundingClientRect();
+      spot = { left: now.left, top: now.top };
+      input.focus({ preventScroll: true });
+    };
+    card.addEventListener('pointermove', move);
+    card.addEventListener('lostpointercapture', stop, { once: true });
+  });
 
   for (const type of KEY_EVENTS) window.addEventListener(type, onKey, true);
   window.addEventListener('blur', onWindowFocus);

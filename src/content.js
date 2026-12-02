@@ -1263,16 +1263,39 @@ function moveTo(body) {
 
 // One live copy per tab. Chrome adds one as Gmail loads, and the toolbar
 // button adds one to a tab that was open before. A copy left from before an
-// extension reload can no longer reach the extension, so it gives way.
+// extension reload can no longer reach the extension, so it gives way: the
+// next time anything happens in the page, it takes away its panel and its
+// listeners, and only a working copy answers.
+const live = () => Boolean(chrome.runtime?.id);
+const listeners = [];
+function listen(target, type, handler) {
+  const guarded = (e) => (live() ? handler(e) : retire());
+  target.addEventListener(type, guarded, true);
+  listeners.push([target, type, guarded]);
+}
+function retire() {
+  for (const [target, type, handler] of listeners.splice(0)) target.removeEventListener(type, handler, true);
+  // The extension is gone, so cancelling its request may throw: the panel goes regardless.
+  try {
+    panel?.close({ refocus: false });
+  } catch {
+    document.querySelectorAll('[data-draft-editor]').forEach((host) => host.remove());
+  }
+  panel = null;
+  pill.hide();
+}
 if (!globalThis.rhadaLive?.()) {
-  globalThis.rhadaLive = () => Boolean(chrome.runtime?.id);
+  globalThis.rhadaLive = live;
   if (IN_GMAIL) {
-    document.addEventListener('focusin', onFocus, true);
-    document.addEventListener('input', onInput, true);
-    window.addEventListener('mouseup', onSend, true);
-    window.addEventListener('keydown', onSend, true);
+    listen(document, 'focusin', onFocus);
+    listen(document, 'input', onInput);
+    listen(window, 'mouseup', onSend);
+    listen(window, 'keydown', onSend);
   } else {
-    document.addEventListener('focusin', onFieldFocus, true);
+    listen(document, 'focusin', onFieldFocus);
+    // A dead copy's panel also goes at the first click or key, wherever it lands.
+    listen(window, 'pointerdown', () => {});
+    listen(window, 'keydown', () => {});
   }
   chrome.runtime.onMessage.addListener(onMessage);
 }

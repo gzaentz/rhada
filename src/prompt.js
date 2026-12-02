@@ -205,7 +205,8 @@ export function buildMessages(settings, context, edits = [], now = new Date()) {
     const blanks = i ? open(turns[i - 1].result) : [];
     const fill = blanks.length ? `<to_fill>\n${safe(blanks.join('\n'))}\n</to_fill>\n\n` : '';
     // Files alone, after the first version, ask for them to be used.
-    let asked = text.trim() || (i && files.length ? ATTACHED : fallback);
+    const added = files.some((f) => f.kind !== 'template');
+    let asked = text.trim() || (added ? (i ? ATTACHED : `${fallback} ${ATTACHED}`) : fallback);
     // A typed request on another tool's draft may still take a template.
     if (!i && text.trim() && offered && draft.trim()) asked = `${asked} ${REPLACE_DRAFT}`;
     // The writer's sign-off goes with the first request, where it is followed best.

@@ -200,3 +200,8 @@ test('facts whose end date has passed are left out, and the prompt says the date
   assert.match(lastDay, /Black Friday/, 'an offer runs to the end of its last day');
   assert.doesNotMatch(lastDay, /Spring deal/);
 });
+
+test('a first request with only a file asks for the file to be used, on top of the follow-up', () => {
+  const text = buildMessages(SETTINGS, { thread: [{ from: 'Me', text: 'Here are 3 accounts.', mine: true }], draft: '', attachments: [{ name: 'one.txt', kind: 'text', text: 'Acme' }] })[1].content;
+  assert.match(text, /nudges them about it, without repeating it\. Use what I attached\./);
+});

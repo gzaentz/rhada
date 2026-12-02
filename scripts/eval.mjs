@@ -85,6 +85,8 @@ async function run({ c, run }) {
     page: c.page ?? null,
     onPage: c.onPage ?? '',
     instruction: c.instruction ?? '',
+    // Earlier requests in the panel, each with the version it returned.
+    turns: (c.turns ?? []).map((t) => ({ instruction: '', ...t, attachments: (t.attachments ?? []).map((a) => ({ kind: 'text', ...a })) })),
     templateMode: c.templateMode,
     // Files added in the panel, as the text Rhada reads from them.
     attachments: (c.attachments ?? []).map((a) => ({ kind: 'text', ...a })),

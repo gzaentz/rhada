@@ -118,6 +118,10 @@ test('saved templates go as a list to pick from, with when to use each, unless o
   const page = { site: 'crm.example', title: 'Inbox' };
   assert.match(first({ draft: 'Hi Dana, thanks for reaching out.', page }), /<templates>/, "another tool's draft on a site can take a template");
   assert.doesNotMatch(first({ draft: 'Hi Dana, I will send the link.', page, instruction: 'fix grammar' }), /<templates>/, 'a typed request keeps the draft');
+  const withFile = first({ draft: 'Hi Dana, I will send the link.', page, instruction: 'use the leads in the file', attachments: [{ name: 'leads.xlsx', kind: 'text', text: 'Acme' }] });
+  assert.match(withFile, /<templates>/, 'a typed request with a file on a site can take a template');
+  assert.match(withFile, /use the leads in the file This draft may not be mine/);
+  assert.doesNotMatch(first({ draft: 'Hi Dana, I will send the link.', instruction: 'use the file', attachments: [{ name: 'a.txt', kind: 'text', text: 'x' }] }), /<templates>/, 'in Gmail a draft still keeps its structure');
   const chosen = first({ attachments: [{ name: 'Outbound', kind: 'template', text: 'Hey' }] });
   assert.doesNotMatch(chosen, /<templates>/);
   assert.match(chosen, /<template name="Outbound" chosen="yes">/);

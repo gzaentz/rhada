@@ -69,6 +69,17 @@ export const resend = (name) =>
 const LINE = /^[ \t]*Template:[ \t]*([^\n]*)\n/m;
 const HOLD = 600;
 export function splitTemplateLine(head, names) {
+  // With no templates offered, the model sometimes still names one, out of
+  // habit from earlier turns: that line comes off too, but only at the start,
+  // so ordinary text streams at once.
+  if (!names.length) {
+    const start = head.replace(/^\s+/, '');
+    const said = start.slice(0, 9).toLowerCase();
+    if (!'template:'.startsWith(said)) return { used: '', rest: head };
+    const end = start.indexOf('\n');
+    if (said.length < 9 || end < 0) return head.length > HOLD ? { used: '', rest: head } : null;
+    return { used: '', rest: start.slice(end + 1).replace(/^\s+/, '') };
+  }
   const found = LINE.exec(head);
   if (!found) return head.length > HOLD ? { used: '', rest: head } : null;
   const name = found[1].trim().toLowerCase();
@@ -76,7 +87,7 @@ export function splitTemplateLine(head, names) {
 }
 
 export function templateLine(names) {
-  let head = names.length ? '' : null;
+  let head = '';
   const reader = {
     used: '',
     held: () => Boolean(head),

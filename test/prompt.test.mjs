@@ -149,9 +149,18 @@ test('Auto: the streamed reply is held until its template line is known', () => 
   const cut = templateLine(['Batch delivered']);
   assert.equal(cut.push('Template: Batch'), '');
   assert.equal(cut.flush(), 'Template: Batch', 'a reply that ends early is shown as it came');
+});
+
+test('with no templates offered, a Template line the model writes anyway still comes off', () => {
+  // Leadpoet inbox, Dec 2: a follow-up turn with no <templates> came back naming one.
   const off = templateLine([]);
-  assert.equal(off.push('Template: x'), 'Template: x', 'nothing is held without templates');
-  assert.equal(off.held(), false);
+  assert.equal(off.push('Templ'), '');
+  assert.equal(off.push('ate: Research share\n\nHey Jeroen, thanks for the context.'), 'Hey Jeroen, thanks for the context.');
+  assert.equal(off.used, '');
+  const plain = templateLine([]);
+  assert.equal(plain.push('Hey Jeroen,'), 'Hey Jeroen,', 'ordinary text is not held');
+  assert.equal(plain.push(' Template: is a word here'), ' Template: is a word here');
+  assert.equal(templateLine([]).push('Tea at 3?'), 'Tea at 3?', 'held only while it could still be the line');
 });
 
 test('saved facts go to the model with the writer\'s settings', () => {

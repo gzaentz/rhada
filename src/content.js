@@ -576,6 +576,7 @@ function openPanel(body = findBody()) {
   const setPage = (on) => {
     pageOn = on;
     pageChip.setAttribute('aria-pressed', String(on));
+    guessSoon();
   };
   pageChip.addEventListener('click', () => {
     chrome.runtime.sendMessage({ type: 'set-page-site', site, on: !pageOn }).catch(() => {});
@@ -593,30 +594,69 @@ function openPanel(body = findBody()) {
     });
     chips.append(chip);
   }
-  // The writer's saved templates, in a menu. Auto lets the model pick the one
-  // whose "use when" fits; a chosen one is written with now, with the files waiting.
+  // The writer's saved templates, in a menu. Before anything is written, a
+  // small request guesses which one fits, or none, and the menu shows it, so
+  // Enter's template is known. Picking another only changes the menu: Enter runs.
+  // Auto, where the model picks as it writes, is left only when the guess fails.
   let templateMode = 'auto';
+  let templateList = [];
+  let touched = false; // the writer picked in the menu: no guess replaces it
+  let templateChanged = false; // picked after a version was written
   let autoOption = null;
-  // On Auto, the menu says which template the latest version used.
+  let guessing = null;
+  let guessSeq = 0;
+  let guessTimer = 0;
   const labelAuto = () => {
-    if (autoOption) autoOption.textContent = state.meta?.template ? `Auto: ${state.meta.template}` : 'Template: Auto';
+    if (!autoOption) return;
+    autoOption.textContent = guessing ? 'Picking a template…' : state.meta?.template ? `Auto: ${state.meta.template}` : 'Template: Auto';
+    autoOption.hidden = templateMode !== 'auto';
   };
   const templateMenu = el('select', { className: 'menu', hidden: true });
   templateMenu.setAttribute('aria-label', 'Template');
   templateMenu.title = 'Template';
-  async function useTemplate({ name, text }) {
-    dictation.cancel();
-    if (state.pending.some((entry) => !entry.attachment)) {
-      await Promise.all(state.pending.map((entry) => entry.ready));
-      if (!host.isConnected) return;
-    }
-    const typed = input.value.trim();
-    input.value = '';
-    run(typed || `Write it with my "${name}" template.`, [...takeFiles(), { name, kind: 'template', text }]);
-    input.focus();
+  const showMode = () => {
+    templateMenu.value = templateMode;
+    labelAuto();
+  };
+  // Guesses again with what is there now: the thread, the page, the draft, the
+  // words typed and the files. Only before the first version, and only while
+  // the menu is still the guess.
+  function guess() {
+    clearTimeout(guessTimer);
+    guessTimer = 0;
+    if (!templateList.length || touched || state.turns.length || state.job) return Promise.resolve();
+    const seq = ++guessSeq;
+    const files = state.pending.filter((entry) => entry.attachment?.kind === 'text').map((entry) => entry.attachment);
+    const asked = gather(input.value.trim(), files).then((ctx) => chrome.runtime.sendMessage({ type: 'guess-template', context: ctx }));
+    guessing = asked
+      .then(
+        (name) => {
+          if (seq !== guessSeq || touched || !host.isConnected) return;
+          const index = typeof name === 'string' ? templateList.findIndex((t) => t.name === name) : -1;
+          templateMode = name === '' ? 'none' : index >= 0 ? String(index) : 'auto';
+        },
+        () => {
+          if (seq === guessSeq && !touched) templateMode = 'auto';
+        },
+      )
+      .finally(() => {
+        if (seq !== guessSeq) return;
+        guessing = null;
+        if (host.isConnected) showMode();
+      });
+    labelAuto();
+    return guessing;
   }
+  const guessSoon = () => {
+    if (!templateList.length || touched || state.turns.length) return;
+    clearTimeout(guessTimer);
+    guessTimer = setTimeout(guess, 700);
+  };
+  // Enter waits for a guess that is due or on its way.
+  const guessed = () => (guessTimer ? guess() : guessing ?? Promise.resolve());
   function showTemplates(templates) {
     if (!host.isConnected || !Array.isArray(templates) || !templates.length) return;
+    templateList = templates;
     const option = (value, label) => el('option', { value, textContent: label });
     autoOption = option('auto', 'Template: Auto');
     templateMenu.append(
@@ -628,13 +668,20 @@ function openPanel(body = findBody()) {
     templateMenu.addEventListener('change', () => {
       const value = templateMenu.value;
       if (value === 'edit') {
-        templateMenu.value = templateMode;
+        showMode();
         chrome.runtime.sendMessage({ type: 'open-options' }).catch(() => {});
         return;
       }
+      touched = true;
+      clearTimeout(guessTimer);
+      guessTimer = 0;
+      guessSeq += 1;
+      guessing = null;
       templateMode = value;
-      if (value !== 'auto' && value !== 'none') useTemplate(templates[Number(value)]);
-      else input.focus();
+      if (state.turns.length) templateChanged = true;
+      showMode();
+      render();
+      input.focus();
     });
     templateMenu.hidden = false;
     labelAuto();
@@ -810,6 +857,7 @@ function openPanel(body = findBody()) {
         if (!host.isConnected) return;
         showFiles();
         render();
+        guessSoon();
       });
       state.pending.push(entry);
     }
@@ -888,24 +936,29 @@ function openPanel(body = findBody()) {
 
   // Older messages are expanded and read once, before the first request.
   let reading = null;
-  function run(instruction, attachments = takeFiles()) {
+  async function gather(instruction, attachments) {
+    if (context.thread.length) {
+      reading ??= expandThread(body).then(() => {
+        const now = body ? (body.isConnected ? readContext(body) : null) : readOpenThread();
+        const same = body || (now && threadKey(now) === threadId);
+        if (now && same && now.thread.length > context.thread.length) context.thread = now.thread;
+      });
+      await reading;
+    }
+    const onPage = pageOn && body.isConnected ? readPage(body) : '';
     const turns = [...state.turns];
-    follow(
-      startJob(async () => {
-        if (context.thread.length) {
-          reading ??= expandThread(body).then(() => {
-            const now = body ? (body.isConnected ? readContext(body) : null) : readOpenThread();
-            const same = body || (now && threadKey(now) === threadId);
-            if (now && same && now.thread.length > context.thread.length) context.thread = now.thread;
-          });
-          await reading;
-        }
-        const onPage = pageOn && body.isConnected ? readPage(body) : '';
-        return { ...context, onPage, templateMode: templateMode === 'none' ? 'none' : 'auto', draft: state.original, turns, instruction, attachments };
-      }),
-      instruction,
-      attachments,
-    );
+    return { ...context, onPage, templateMode: templateMode === 'none' ? 'none' : 'auto', draft: state.original, turns, instruction, attachments };
+  }
+
+  // The template in the menu goes with the first request, and with the next
+  // one after it is changed.
+  function run(instruction, attachments = takeFiles()) {
+    const picked = templateList[Number(templateMode)];
+    const first = !state.turns.length;
+    if (picked && (first || templateChanged) && !attachments.some((f) => f.kind === 'template')) attachments = [...attachments, { name: picked.name, kind: 'template', text: picked.text }];
+    if (!instruction && templateChanged && !first) instruction = picked ? `Write it with my "${picked.name}" template.` : 'Write it in your own structure, without a template.';
+    templateChanged = false;
+    follow(startJob(() => gather(instruction, attachments)), instruction, attachments);
   }
 
   let replacing = false;
@@ -947,6 +1000,10 @@ function openPanel(body = findBody()) {
       await Promise.all(state.pending.map((entry) => entry.ready));
       if (!host.isConnected) return;
     }
+    if (!state.turns.length && !state.job) {
+      await guessed();
+      if (!host.isConnected) return;
+    }
     const instruction = input.value.trim();
     if (instruction || state.pending.length) {
       input.value = '';
@@ -955,6 +1012,8 @@ function openPanel(body = findBody()) {
       run(state.lastInstruction);
     } else if (state.status === 'idle' && !state.turns.length && (draft.text || context.thread.length || pageOn)) {
       // Enter with nothing typed: the first pass on the draft, or a suggested reply.
+      run('');
+    } else if (state.status === 'done' && templateChanged) {
       run('');
     } else if (state.status === 'done') {
       replace();
@@ -1058,6 +1117,7 @@ function openPanel(body = findBody()) {
   });
   // Typing while speaking stops listening and keeps both.
   input.addEventListener('input', () => {
+    guessSoon();
     if (dictation.state === 'listening' || dictation.state === 'preparing') dictation.cancel();
     else dictation.clearProblem();
   });
@@ -1166,7 +1226,10 @@ function openPanel(body = findBody()) {
   }
   // Nothing runs until Enter: every request is paid for, used or not.
   else render();
-  chrome.runtime.sendMessage({ type: 'templates' }).then(showTemplates, () => {});
+  chrome.runtime.sendMessage({ type: 'templates' }).then((templates) => {
+    showTemplates(templates);
+    guess();
+  }, () => {});
   if (site) {
     chrome.runtime.sendMessage({ type: 'page-site', site }).then(
       (on) => on && host.isConnected && setPage(true),

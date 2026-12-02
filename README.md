@@ -77,15 +77,20 @@ are answering, goes with each request. Press it to turn it off, and Rhada keeps 
 sees only the box, the site's name and the tab's title. Ready on Reply and Learn from my edits work in Gmail only.
 
 **Templates.** In Options, under Templates, click **Add template** and give it
-a name, when to use it, and the message itself. The panel's Template menu
-then offers three ways to use them. **Auto** (the default) sends your
-templates with each request, and Rhada writes in one only when the email is
-the situation its "Use when" describes. A draft you already wrote keeps its
-own structure: Auto sends no templates then, so pick one by name to reshape it. On another site, text already in the box may be that tool's suggestion, so Auto still sends templates when you press **Enter** with nothing typed, or attach a file with your request. Pick a template by name to write with it at once, with any files you
-attached and anything you typed. **No template** leaves them out. Rhada fills
-the structure with facts from the conversation, your files and the page,
-never the template's own example names or numbers, and later changes keep to
-it unless you say otherwise.
+a name, when to use it, and the message itself. When the panel opens, Rhada
+makes one small request (a fraction of a cent) to guess which template fits
+the email you are about to write, by its "Use when", or **No template**, and
+the Template menu shows it. It guesses again a moment after you type or attach
+a file, until you pick one yourself. **Enter** writes with what the menu
+shows; picking another only changes the menu, and the next **Enter** rewrites
+with it. A draft you already wrote keeps its own structure, so the menu starts
+on **No template** with no request; pick one by name to reshape it. On another
+site, text already in the box may be that tool's suggestion, so the guess still
+runs there when you have typed nothing, or attach a file with your request. If
+the guess fails, the menu says **Template: Auto** and the model picks as it
+writes. Rhada fills the structure with facts from the conversation, your files
+and the page, never the template's own example names or numbers, and later
+changes keep to it unless you say otherwise.
 
 To load many at once, save them as `extension/templates.local.json`, a list of
 `{"name", "when", "text"}` (or `{"templates": [...], "facts": "...", "lessons": "..."}` to

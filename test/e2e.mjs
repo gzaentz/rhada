@@ -278,6 +278,8 @@ const context = await chromium.launchPersistentContext(profile, {
 });
 
 const calls = [];
+const guesses = [];
+let guessAnswer = 'Template: none';
 // How long the stubbed model takes to start answering, in ms. Screenshots
 // get a pause like a real model's, so the time under a result is not 0.0 s.
 const PACE = SHOTS ? 1200 : 0;
@@ -325,6 +327,11 @@ try {
     if (headers.authorization !== 'Bearer sk-or-test-fake') return json(401, { error: { message: 'User not found.', code: 401 } });
     if (path === '/api/v1/key') return json(200, { data: { label: 'sk-or-...ake', limit: null, limit_remaining: null, usage: 0, is_free_tier: false } });
     const body = request.postDataJSON();
+    // The template guess the panel makes before Enter: kept apart from the edits.
+    if (/For now, write only the first line/.test(textOf(body.messages[1].content))) {
+      guesses.push(body);
+      return route.fulfill({ contentType: 'text/event-stream', body: sse(guessAnswer, 'stop') }).catch(() => {});
+    }
     // `prompt` is the first message: the thread, the draft and the first instruction.
     calls.push({ headers, body, prompt: textOf(body.messages[1].content) });
     // Folding a sent edit into the lessons.
@@ -1733,31 +1740,67 @@ try {
     await waitFor(async () => (await stored())?.[1]?.name === 'Fellow names', 'the rename');
     await options.close();
 
+    // Before anything is written, the menu shows the guess, and Enter uses it.
+    guessAnswer = 'Template: Research share';
+    let guessed = guesses.length;
     const page = await site('#reply');
     await toggle(page);
     const menu = page.getByRole('combobox', { name: 'Template' });
     await menu.waitFor();
-    assert.deepEqual(await menu.locator('option').allTextContents(), ['Template: Auto', 'No template', 'Research share', 'Fellow names', 'Edit templates…']);
-    // On Auto, a request carries the saved list with each "use when".
+    await waitFor(async () => (await menu.inputValue()) === '0', 'the guess in the menu');
+    assert.ok(guesses.length > guessed, 'a guess was asked for');
+    assert.match(textOf(guesses.at(-1).messages[1].content), /<templates>\n<template name="Research share"/);
+    assert.doesNotMatch(guesses.at(-1).messages[0].content, /<facts>\nBook/, 'the guess leaves out the facts');
+    assert.deepEqual((await menu.locator('option:not([hidden])').allTextContents()), ['No template', 'Research share', 'Fellow names', 'Edit templates…']);
     let asked = calls.length;
     await page.locator('[data-draft-editor] textarea').fill('Reply to them');
     await page.keyboard.press('Enter');
-    await waitFor(() => calls.length > asked, 'the auto request');
+    await waitFor(() => calls.length > asked, 'the request');
     assert.match(calls.at(-1).body.messages[0].content, /<facts>\nBook a call: https:\/\/cal\.example\.com\/sam\n<\/facts>/);
+    assert.match(calls.at(-1).prompt, /<template name="Research share" chosen="yes">/);
+    assert.doesNotMatch(calls.at(-1).prompt, /<templates>/, 'the guessed template is sent as chosen');
     await page.getByRole('button', { name: 'Replace draft' }).waitFor();
-    assert.equal(await page.getByRole('option', { name: 'Auto: Research share' }).count(), 1, 'the menu names the template Auto used');
-    assert.doesNotMatch(await page.locator('[data-draft-editor]').evaluate((h) => h.shadowRoot.textContent), /Template: Research/, 'the marker line is never shown');
-    assert.match(calls.at(-1).prompt, /<templates>\n<template name="Research share" use_when="They replied with interest">\nHi \[first name\],[\s\S]*<template name="Fellow names" use_when="not said">/);
+    // Picking another only changes the menu; Enter rewrites with it.
+    asked = calls.length;
+    await menu.selectOption({ label: 'Fellow names' });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal(calls.length, asked, 'picking does not run');
+    await page.locator('[data-draft-editor] textarea').focus();
+    await page.keyboard.press('Enter');
+    await waitFor(() => calls.length > asked, 'the rewrite');
+    assert.match(textOf(calls.at(-1).body.messages.at(-1).content), /<template name="Fellow names" chosen="yes">[\s\S]*Write it with my "Fellow names" template\./);
     await page.keyboard.press('Escape');
     await page.close();
 
+    // A failed guess leaves Auto: the list goes with the request, and the menu names the pick.
+    guessAnswer = 'I cannot tell.';
+    guessed = guesses.length;
+    const auto = await site('#reply');
+    await toggle(auto);
+    await waitFor(() => guesses.length > guessed, 'the guess');
+    const autoMenu = auto.getByRole('combobox', { name: 'Template' });
+    await waitFor(async () => (await autoMenu.locator('option[value="auto"]').textContent()) === 'Template: Auto', 'Auto in the menu');
+    asked = calls.length;
+    await auto.locator('[data-draft-editor] textarea').fill('Reply to them');
+    await auto.keyboard.press('Enter');
+    await waitFor(() => calls.length > asked, 'the auto request');
+    await auto.getByRole('button', { name: 'Replace draft' }).waitFor();
+    assert.equal(await auto.getByRole('option', { name: 'Auto: Research share' }).count(), 1, 'the menu names the template Auto used');
+    assert.doesNotMatch(await auto.locator('[data-draft-editor]').evaluate((h) => h.shadowRoot.textContent), /Template: Research/, 'the marker line is never shown');
+    assert.match(calls.at(-1).prompt, /<templates>\n<template name="Research share" use_when="They replied with interest">\nHi \[first name\],[\s\S]*<template name="Fellow names" use_when="not said">/);
+    await auto.keyboard.press('Escape');
+    await auto.close();
+
+    guessAnswer = 'Template: none';
     const chosen = await site('#reply');
-    await start(chosen);
-    await chosen.getByRole('button', { name: 'Replace draft' }).waitFor();
+    await toggle(chosen);
+    await chosen.locator('[data-draft-editor] textarea').waitFor();
     await chosen.locator('input[type="file"]').setInputFiles([{ name: 'prices.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: readFileSync(fixture('prices.xlsx')) }]);
     await waitFor(async () => (await chosen.locator('.file:not(.reading)').count()) === 1, 'the sheet to be read');
-    asked = calls.length;
     await chosen.getByRole('combobox', { name: 'Template' }).selectOption({ label: 'Research share' });
+    asked = calls.length;
+    await chosen.locator('[data-draft-editor] textarea').fill('Write it with my "Research share" template.');
+    await chosen.keyboard.press('Enter');
     await waitFor(() => calls.length > asked, 'the template request');
     await chosen.getByRole('button', { name: 'Replace draft' }).waitFor();
     await shot(chosen, 'template');
@@ -1765,7 +1808,7 @@ try {
     const all = () => calls.at(-1).body.messages.map((m) => textOf(m.content)).join('\n');
     const prompt = latest();
     assert.match(prompt, /<attachment name="prices\.xlsx">\nSheet: Pricing/);
-    assert.match(prompt, /<template name="Research share" chosen="yes">\nHi \[first name\],\n\nThese 3 stood out:\n\[Company\] - \[why it fits\]\n<\/template>\n\n(<to_fill>[\s\S]*<\/to_fill>\n\n)?<instruction>\nWrite it with my "Research share" template\.\n<\/instruction>/);
+    assert.match(prompt, /<template name="Research share" chosen="yes">\nHi \[first name\],\n\nThese 3 stood out:\n\[Company\] - \[why it fits\]\n<\/template>\n\n[\s\S]*<instruction>\nWrite it with my "Research share" template\.\n<\/instruction>/);
     assert.match(calls.at(-1).prompt, /<on_page>\nDana Lee/);
     assert.doesNotMatch(all(), /<templates>\n<template/, 'a chosen template replaces the list');
     assert.equal(await chosen.locator('.file').count(), 0, 'the sheet went with it');

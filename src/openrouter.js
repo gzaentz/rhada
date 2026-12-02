@@ -51,6 +51,11 @@ export function editRequest({ model, messages, only, needed = [] }) {
   };
 }
 
+// The template guess: the same request, cut off after its first line.
+export function guessRequest(args) {
+  return { ...editRequest(args), max_tokens: 400, stop: ['\n'] };
+}
+
 // Streams one chat completion. Resolves to { finish, usage }: the finish reason
 // ("stop" when the model finished on its own) and the token and cost counts
 // OpenRouter sends on the last chunk. onText gets each piece of the answer.

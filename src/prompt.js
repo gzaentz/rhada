@@ -128,9 +128,9 @@ const attr = (text) => safe(text).replace(/"/g, '&quot;');
 // tokens. Older messages are left out whole; the newest is cut only when it
 // alone is longer.
 export const THREAD_CHARS = 160_000;
-function recent(thread) {
+function recent(thread, limit = THREAD_CHARS) {
   const kept = [];
-  let room = THREAD_CHARS;
+  let room = limit;
   for (const message of [...thread].reverse()) {
     const text = String(message.text ?? '');
     if (text.length > room) {
@@ -277,4 +277,28 @@ function withFiles(text, files = []) {
 export function inputsNeeded(messages) {
   const types = messages.flatMap((m) => (Array.isArray(m.content) ? m.content.map((part) => part.type) : []));
   return [...new Set(types.map((type) => ({ image_url: 'image', file: 'file' })[type]).filter(Boolean))];
+}
+
+// A guess at the template, before anything is written, so the panel can show
+// what Enter will use. It is the same request Auto makes, without the writer's
+// voice, lessons, facts, past edits, images or PDFs, with the thread and page
+// cut to their latest part, and only the first line asked for.
+export const GUESS_CHARS = 20_000;
+export function guessMessages(settings, context, now = new Date()) {
+  const lean = { ...settings, about: '', principles: '', rules: '', lessons: '', facts: '', signoff: '' };
+  const { kept } = recent(context.thread ?? [], GUESS_CHARS);
+  const attachments = (context.attachments ?? []).filter((f) => f.kind === 'text').map((f) => ({ ...f, text: f.text.slice(0, 4000) }));
+  const ctx = { ...context, thread: kept, onPage: String(context.onPage ?? '').slice(-8000), turns: [], instruction: context.instruction ?? '', attachments, templateMode: 'auto' };
+  const messages = buildMessages(lean, ctx, [], now);
+  messages[1].content = `${messages[1].content}\n\n${GUESS}`;
+  return messages;
+}
+export const GUESS = 'For now, write only the first line: "Template: " and your choice, and stop.';
+
+// The template the guess named, '' for none, or null when it named nothing.
+export function readGuess(text, names) {
+  const found = /Template:[ \t]*([^\n]*)/i.exec(String(text));
+  if (!found) return null;
+  const name = found[1].trim().replace(/[."']+$/, '').toLowerCase();
+  return names.find((n) => n.toLowerCase() === name) ?? '';
 }

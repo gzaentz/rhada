@@ -1,7 +1,7 @@
 import { EDITS_KEPT, EDITS_KEY, EDITS_SENT, fromLocalFile, loadEdits, loadSettings, normalizeTemplates } from './settings.js';
-import { autoTemplates, buildMessages, inputsNeeded, templateLine } from './prompt.js';
+import { autoTemplates, buildMessages, guessMessages, inputsNeeded, readGuess, templateLine } from './prompt.js';
 import { cleanLessons, distillMessages, lesson } from './edits.js';
-import { NetworkError, OpenRouterError, checkKey, costOf, editRequest, endpointsFor, isAllowed, keepNothing, modelExists, modelInputs, streamChat, zdrList } from './openrouter.js';
+import { NetworkError, OpenRouterError, checkKey, costOf, editRequest, endpointsFor, guessRequest, isAllowed, keepNothing, modelExists, modelInputs, streamChat, zdrList } from './openrouter.js';
 
 // The API key stays out of reach of scripts running inside web pages.
 chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
@@ -199,6 +199,32 @@ chrome.runtime.onConnect.addListener((port) => {
   });
 });
 
+// Which template Enter will use, before anything is written: a name, '' for
+// none, or null when the guess failed and Auto should decide. Only through the
+// same zero-retention providers as an edit, and only when templates could apply.
+async function guessTemplate(context) {
+  const settings = await loadSettings();
+  if (!settings.openRouterKey) return null;
+  const names = autoTemplates(settings, context).map((t) => t.name);
+  if (!names.length) return '';
+  const { only, endpoints } = await allowedFor(settings.model);
+  if (!only.length) return null;
+  let text = '';
+  const { finish } = await streamChat({
+    apiKey: settings.openRouterKey,
+    signal: AbortSignal.timeout(20_000),
+    body: guessRequest({ model: settings.model, messages: guessMessages(settings, context), only }),
+    onText(piece) {
+      text += piece;
+    },
+    onWait() {},
+    onProvider(name) {
+      if (!isAllowed(name, endpoints, only)) throw new Error('not on the zero-retention list');
+    },
+  });
+  return finish === 'stop' || finish === 'length' ? readGuess(text, names) : null;
+}
+
 // A draft Rhada wrote was sent: keep how the writer changed it, if they did.
 // Stored with the settings, so only the extension can read it.
 async function learn({ before, after }) {
@@ -264,6 +290,10 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return true;
   }
   // Sites where the writer turned on reading the page, by hostname.
+  if (msg?.type === 'guess-template') {
+    guessTemplate(msg.context).then(sendResponse, () => sendResponse(null));
+    return true;
+  }
   if (msg?.type === 'templates') {
     loadSettings().then(
       (settings) => sendResponse(normalizeTemplates(settings.templates).map(({ name, text }) => ({ name, text }))),

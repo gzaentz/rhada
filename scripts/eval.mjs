@@ -18,8 +18,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { DEFAULTS, EDITS_SENT, fromLocalFile } from '../src/settings.js';
-import { autoTemplates, buildMessages, inputsNeeded, templateLine } from '../src/prompt.js';
-import { costOf, editRequest, endpointsFor, isAllowed, keepNothing, streamChat, zdrList } from '../src/openrouter.js';
+import { autoTemplates, buildMessages, guessMessages, readGuess, inputsNeeded, templateLine } from '../src/prompt.js';
+import { costOf, editRequest, guessRequest, endpointsFor, isAllowed, keepNothing, streamChat, zdrList } from '../src/openrouter.js';
 
 const root = new URL('..', import.meta.url);
 const { values: opts } = parseArgs({
@@ -34,6 +34,8 @@ const { values: opts } = parseArgs({
     mine: { type: 'boolean', default: false },
     // Print every reply, not only failed ones.
     show: { type: 'boolean', default: false },
+    // Only the template guess the panel shows before Enter, against each case's template.
+    guess: { type: 'boolean', default: false },
   },
 });
 
@@ -92,6 +94,7 @@ async function run({ c, run }) {
     attachments: (c.attachments ?? []).map((a) => ({ kind: 'text', ...a })),
   };
   const now = c.today ? new Date(`${c.today}T12:00:00`) : new Date();
+  if (opts.guess) return guess(c, run, context, now);
   // A case can carry past edits and the lessons drawn from them, as Learn from my edits keeps them.
   const messages = buildMessages({ ...settings, ...c.settings, lessons: c.lessons ?? settings.lessons }, context, c.pastEdits ?? myEdits, now);
   const line = templateLine(autoTemplates(settings, context).map((t) => t.name));
@@ -116,6 +119,36 @@ async function run({ c, run }) {
   }
   problems.push(...check(c, line.used, text));
   return { name: c.name, run, used: line.used, text: text.trim(), problems };
+}
+
+async function guess(c, run, context, now) {
+  const names = autoTemplates(settings, context).map((t) => t.name);
+  let text = '';
+  const problems = [];
+  let used = '';
+  if (names.length) {
+    const messages = guessMessages(settings, context, now);
+    try {
+      const { usage } = await streamChat({
+        apiKey,
+        signal: AbortSignal.timeout(60_000),
+        body: guessRequest({ model: settings.model, messages, only }),
+        onText: (piece) => (text += piece),
+        onWait() {},
+        onProvider(name) {
+          if (!isAllowed(name, endpoints, only)) throw new Error(`answered by ${name}, not a zero-retention endpoint`);
+        },
+      });
+      spent += costOf(usage) ?? 0;
+    } catch (err) {
+      problems.push(`request failed: ${err.message}`);
+    }
+    const read = readGuess(text, names);
+    if (read === null) problems.push(`named nothing: ${JSON.stringify(text.slice(0, 80))}`);
+    used = read ?? '';
+  }
+  if (c.template !== undefined && used !== (c.template === 'none' ? '' : c.template)) problems.push(`guessed "${used || 'none'}", expected "${c.template}"`);
+  return { name: c.name, run, used, text, problems };
 }
 
 function check(c, used, text) {

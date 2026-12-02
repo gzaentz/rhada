@@ -29,8 +29,9 @@ Gmail tabs that were already open work too: the first press adds the panel.
 1. Click into a draft and press **Control+Shift+E**, or click the toolbar
    button. Options shows the shortcut Chrome has set and a button to change it.
    Pressed outside Gmail, it takes you to your Gmail tab.
-2. A draft with text is polished right away. An empty reply gets a suggested
-   reply right away, written from the open thread. Type an instruction and press
+2. Nothing runs until you press **Enter**, so you pay only for what you ask
+   for. **Enter** on its own polishes a draft with text, or suggests a reply on
+   an empty one, written from the open thread. Type an instruction and press
    **Enter** to change the result: "shorter", "warmer", "say no politely".
    Keep going as long as you like. Each change builds on the last, and the
    model remembers every version, so "undo that" and "go back to the first
@@ -38,18 +39,18 @@ Gmail tabs that were already open work too: the first press adds the panel.
 3. Press **Enter** on an empty box to replace the draft. **Cmd+Z** in the draft
    undoes it. **Esc** closes the panel and changes nothing.
    The panel opens wide and short at the top of the window, your request on
-   the left and the email on the right, so the thread stays readable. Drag the panel by its top or bottom bar to see the thread behind it; the
+   the left and the email on the right, so the thread stays readable. Drag the panel by any empty part of it to see the thread behind it; the
    next panel on that page opens in the same place. Web addresses in the
    result become links in the draft.
 
-Reading a thread with no reply open, press the shortcut there to get a
+Reading a thread with no reply open, press the shortcut there and **Enter** to get a
 suggestion. Click **Reply** and press it again: the panel moves into the reply
 box with the suggestion ready, and **Enter** writes it in.
 
 **Ready on Reply.** Click **Reply** and Rhada starts writing at once. A note at
 the bottom of the screen says **Reply ready** when it is done; click it or press
 the shortcut and the reply is already there. Start typing your own reply and
-it stops. It is on by default and can be turned off in Options. Each reply it
+it stops. It is off by default; turn it on in Options. Each reply it
 writes costs a suggestion, whether you use it or not.
 
 **One tap.** On a reply, the panel offers **Yes**, **Decline politely**, **Ask a
@@ -68,12 +69,11 @@ download its language model. Where it cannot, the mic says so and hears
 nothing.
 
 **Any site.** Click into a text box anywhere, such as a LinkedIn message, a
-CRM reply box or a form, and press the shortcut. Rhada polishes what is there,
-or waits for an instruction if the box is empty, and **Enter** writes the
+CRM reply box or a form, and press the shortcut. **Enter** polishes what is there,
+or suggests a reply if the box is empty, and **Enter** again writes the
 result in as if you typed it, so **Cmd+Z** undoes it. **Read this page** is
 on by default: the text on screen around the box, usually the conversation you
-are answering, goes with each request, and an empty box gets a suggested
-reply. Press it to turn it off, and Rhada keeps it off for that site; then it
+are answering, goes with each request. Press it to turn it off, and Rhada keeps it off for that site; then it
 sees only the box, the site's name and the tab's title. Ready on Reply and Learn from my edits work in Gmail only.
 
 **Templates.** In Options, under Templates, click **Add template** and give it
@@ -149,10 +149,10 @@ Options. Write these in your own words, as "I" and "my".
 | **About you** | Who you are and what you write about. Optional. |
 | **How you write** | Tone, length, words to avoid. |
 | **Learned from your edits** | What your sent changes show about your voice. Yours to change. |
-| **Ready on Reply** | Start writing a reply as soon as a reply box opens. On by default. |
+| **Ready on Reply** | Start writing a reply as soon as a reply box opens. Off by default. |
 | **Learn from my edits** | Keep how you change its emails, and show the model the latest 5. On by default. |
 | **Advanced → How it edits** | What an edit must keep and what it may change. |
-| **Advanced → First pass** | The edit that runs when the panel opens on a draft with text. |
+| **Advanced → First pass** | The edit that **Enter** runs on a draft with text, with nothing typed. |
 | **Advanced → Suggested reply** | What it writes on an empty reply, on a thread with no reply open, or with Ready on Reply. |
 
 Empty a field to get its default back, or press **Restore default**.

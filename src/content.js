@@ -576,8 +576,6 @@ function openPanel(body = findBody()) {
   const setPage = (on) => {
     pageOn = on;
     pageChip.setAttribute('aria-pressed', String(on));
-    // An empty box with nothing written yet gets a suggested reply to what is on the page.
-    if (on && !draft.text && state.status === 'idle' && !state.turns.length) run('');
   };
   pageChip.addEventListener('click', () => {
     chrome.runtime.sendMessage({ type: 'set-page-site', site, on: !pageOn }).catch(() => {});
@@ -955,6 +953,9 @@ function openPanel(body = findBody()) {
       run(instruction);
     } else if (state.problem) {
       run(state.lastInstruction);
+    } else if (state.status === 'idle' && !state.turns.length && (draft.text || context.thread.length || pageOn)) {
+      // Enter with nothing typed: the first pass on the draft, or a suggested reply.
+      run('');
     } else if (state.status === 'done') {
       replace();
     }
@@ -1163,8 +1164,7 @@ function openPanel(body = findBody()) {
     if (state.result) show(state.result);
     follow(live, handed.instruction ?? '', handed.attachments ?? []);
   }
-  // A draft with text gets the first pass. An empty reply gets a suggested one.
-  else if (!resumed && !carried && (draft.text || context.thread.length)) run('');
+  // Nothing runs until Enter: every request is paid for, used or not.
   else render();
   chrome.runtime.sendMessage({ type: 'templates' }).then(showTemplates, () => {});
   if (site) {

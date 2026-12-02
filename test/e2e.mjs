@@ -372,6 +372,12 @@ try {
       chrome.action.onClicked.dispatch(tab);
     });
   };
+  // Nothing runs on open: Enter asks for the first pass or a suggested reply.
+  const start = async (page) => {
+    await toggle(page);
+    await page.locator('[data-draft-editor] textarea').waitFor();
+    await page.keyboard.press('Enter');
+  };
   const open = async (name, query = '') => {
     const page = await context.newPage();
     await page.goto(`https://mail.google.com/mail/u/0/?case=${name}${query}`);
@@ -480,7 +486,7 @@ try {
 
   await test('without a key, the panel says so and offers Options', async () => {
     const page = await open('fresh');
-    await toggle(page);
+    await start(page);
     await page.getByRole('alert').waitFor();
     assert.equal(await page.getByRole('alert').innerText(), 'Add your OpenRouter API key to start.');
     assert.equal(await page.getByRole('button', { name: 'Open Options' }).isVisible(), true);
@@ -597,7 +603,7 @@ try {
       }
     });
     assert.equal(sink, 'blocked');
-    await toggle(page);
+    await start(page);
     await page.getByRole('button', { name: 'Replace draft' }).waitFor();
     assert.equal(await shownText(page), rendered(POLISHED));
     assert.equal(await page.locator('.out b').innerText(), '$40/seat');
@@ -700,7 +706,7 @@ try {
   await test('opened again after a replace, it carries on the same conversation', async () => {
     const page = await open('fresh');
     const signature = await tailHtml(page);
-    await toggle(page);
+    await start(page);
     await page.getByRole('button', { name: 'Replace draft' }).waitFor();
     const first = calls.at(-1).prompt;
     await page.keyboard.press('Enter');
@@ -726,7 +732,7 @@ try {
 
     // Once the user changes the draft by hand it is a new draft, polished from scratch.
     await page.keyboard.type(' Thanks!');
-    await toggle(page);
+    await start(page);
     await page.getByRole('button', { name: 'Replace draft' }).waitFor();
     assert.deepEqual(calls.at(-1).body.messages.map((m) => m.role), ['system', 'user']);
     assert.match(calls.at(-1).prompt, /<draft>\nHi Dana,[\s\S]*Thanks![\s\S]*<\/draft>/);
@@ -735,7 +741,7 @@ try {
 
   await test('a change that fails keeps the last version and the instruction', async () => {
     const page = await open('fresh');
-    await toggle(page);
+    await start(page);
     await page.getByRole('button', { name: 'Replace draft' }).waitFor();
     await page.keyboard.type('cut it off');
     await page.keyboard.press('Enter');
@@ -761,7 +767,7 @@ try {
 
   await test('a dropped connection is tried once more; only a second drop says so', async () => {
     const page = await open('fresh');
-    await toggle(page);
+    await start(page);
     await page.getByRole('button', { name: 'Replace draft' }).waitFor();
     const before = calls.length;
     await page.keyboard.type('shorter, drop once');
@@ -782,7 +788,7 @@ try {
   await test('while it works the last version stays, and Esc cancels', async () => {
     const page = await open('fresh');
     const before = await draftText(page);
-    await toggle(page);
+    await start(page);
     await page.getByRole('button', { name: 'Replace draft' }).waitFor();
     await page.keyboard.type('slowly, make it shorter');
     await page.keyboard.press('Enter');
@@ -800,7 +806,7 @@ try {
   await test('reading a thread, it suggests a reply, then writes it into the reply box', async () => {
     const page = await context.newPage();
     await page.goto('https://mail.google.com/mail/u/0/?case=none');
-    await toggle(page);
+    await start(page);
     await page.getByRole('button', { name: 'Copy' }).waitFor();
     assert.equal(await shownText(page), rendered(SUGGESTED));
     assert.equal(await page.getByRole('button', { name: 'Replace draft' }).isDisabled(), true);
@@ -834,7 +840,7 @@ try {
     const page = await context.newPage();
     await page.goto('https://mail.google.com/mail/u/0/?case=none');
     const before = calls.length;
-    await toggle(page);
+    await start(page);
     await waitFor(async () => calls.length === before + 1, 'the suggestion to be asked for');
     await page.getByRole('button', { name: 'Reply', exact: true }).click();
     await page.getByRole('button', { name: 'Replace draft', disabled: false }).waitFor();
@@ -848,7 +854,7 @@ try {
   await test('a change still being written moves to the reply box with its history', async () => {
     const page = await context.newPage();
     await page.goto('https://mail.google.com/mail/u/0/?case=none');
-    await toggle(page);
+    await start(page);
     await page.getByRole('button', { name: 'Copy' }).waitFor();
     delay = 1500;
     const before = calls.length;
@@ -897,6 +903,9 @@ try {
     assert.equal(await page.getByRole('alert').innerText(), 'Click into a draft.');
     assert.equal(calls.length, before);
     await page.locator('[g_editable="true"]').last().click();
+    await page.locator('.hint', { hasText: 'Enter runs it' }).waitFor();
+    assert.equal(calls.length, before, 'moving onto the draft asks for nothing');
+    await page.keyboard.press('Enter');
     await page.getByRole('button', { name: 'Replace draft', disabled: false }).waitFor();
     assert.equal(calls.length, before + 1);
     assert.match(calls.at(-1).prompt, /<draft>\nhi dana, sending the pricing over\n<\/draft>/);
@@ -907,7 +916,7 @@ try {
   await test('reopened draft: signature inside the wrapper survives', async () => {
     const page = await open('reopened');
     const signature = await tailHtml(page);
-    await toggle(page);
+    await start(page);
     await page.getByRole('button', { name: 'Replace draft' }).click();
     await page.locator('[data-draft-editor]').waitFor({ state: 'detached' });
     const text = await draftText(page);
@@ -919,7 +928,7 @@ try {
 
   await test('bare text, a typed instruction, and a real list', async () => {
     const page = await open('bare');
-    await toggle(page);
+    await start(page);
     await page.getByRole('button', { name: 'Replace draft' }).waitFor();
     assert.match(calls.at(-1).prompt, /<draft>\nhey dana,\n\nthx for reaching out\n<\/draft>/);
     await page.keyboard.type('offer two options');
@@ -935,7 +944,7 @@ try {
   await test('forward: quoted mail is neither sent as the draft nor replaced', async () => {
     const page = await open('forward', '&subject=Fwd%3A%20Pricing%20question');
     const quoted = await tailHtml(page);
-    await toggle(page);
+    await start(page);
     await page.getByRole('button', { name: 'Replace draft' }).waitFor();
     assert.match(calls.at(-1).prompt, /<draft>\nfyi see below\n<\/draft>/);
     await page.keyboard.press('Enter');
@@ -947,10 +956,10 @@ try {
     await page.close();
   });
 
-  await test('empty reply: suggests one at once, with blanks to fill in', async () => {
+  await test('empty reply: Enter suggests one, with blanks to fill in', async () => {
     const page = await open('empty');
     const signature = await tailHtml(page);
-    await toggle(page);
+    await start(page);
     await page.getByRole('button', { name: 'Replace draft' }).waitFor();
     assert.equal(await shownText(page), rendered(SUGGESTED));
     assert.equal(await page.locator('.note').innerText(), 'Type what goes in the [brackets], or fill them in before you send.');
@@ -967,7 +976,7 @@ try {
 
   await test('the next message answers the blanks: a click names one, and the model is told which are open', async () => {
     const page = await open('empty');
-    await toggle(page);
+    await start(page);
     await page.getByRole('button', { name: 'Replace draft' }).waitFor();
     await page.locator('.out mark').click();
     const box = page.locator('[data-draft-editor] textarea');
@@ -1010,7 +1019,7 @@ try {
 
   await test('a draft with an image can be copied but not replaced', async () => {
     const page = await open('image');
-    await toggle(page);
+    await start(page);
     await page.locator('.note', { hasText: 'image or table' }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Replace draft' }).isDisabled(), true);
     await shot(page, 'panel-copy-only');
@@ -1024,7 +1033,7 @@ try {
   await test('no line to write on: the result stays on screen to copy', async () => {
     const page = await open('signatureOnly');
     const original = await draftHtml(page);
-    await toggle(page);
+    await start(page);
     await page.getByRole('button', { name: 'Replace draft' }).waitFor();
     await page.keyboard.type('shorter');
     await page.keyboard.press('Enter');
@@ -1049,7 +1058,7 @@ try {
 
   await test('a draft on another subject does not send the open thread', async () => {
     const page = await open('fresh', '&subject=Intro');
-    await toggle(page);
+    await start(page);
     await page.getByRole('button', { name: 'Replace draft' }).waitFor();
     assert.doesNotMatch(calls.at(-1).prompt, /<thread>|Can you send pricing/);
     await page.close();
@@ -1060,7 +1069,7 @@ try {
     const before = await draftHtml(page);
     // The cursor leaves the draft for the thread.
     await page.locator('h2.hP').click();
-    await toggle(page);
+    await start(page);
     await page.getByRole('button', { name: 'Copy' }).waitFor();
     assert.match(calls.at(-1).prompt, /<thread>[\s\S]*Can you send pricing[\s\S]*<draft>\n\n<\/draft>/);
     assert.equal(await page.getByRole('button', { name: 'Replace draft' }).isDisabled(), true);
@@ -1071,7 +1080,7 @@ try {
 
   await test('typing in the draft while the panel is open keeps it once, then Replace writes over it', async () => {
     const page = await open('fresh');
-    await toggle(page);
+    await start(page);
     await page.getByRole('button', { name: 'Replace draft' }).waitFor();
     await page.locator('[g_editable="true"]').evaluate((body) => {
       body.focus();
@@ -1089,7 +1098,7 @@ try {
 
   await test('bold around a link keeps the link, and bold lines stay lines', async () => {
     const page = await open('boldLink');
-    await toggle(page);
+    await start(page);
     await page.getByRole('button', { name: 'Replace draft' }).waitFor();
     assert.match(calls.at(-1).prompt, /<draft>\nhi dana,\n\*\*\[book a call\]\(https:\/\/example\.com\/call\)\*\*\n\*\*Monday\*\*\n\*\*Tuesday\*\*\n<\/draft>/);
     await page.keyboard.press('Escape');
@@ -1098,7 +1107,7 @@ try {
 
   await test('bold keeps its spaces and blank lines, and an emoji is text', async () => {
     const page = await open('boldSpaces');
-    await toggle(page);
+    await start(page);
     await page.getByRole('button', { name: 'Replace draft', disabled: false }).waitFor();
     assert.match(calls.at(-1).prompt, /<draft>\nhi dana,\n\*\*Agenda\*\*\n\nItem one \*\*Note:\*\* call me 👍\n<\/draft>/);
     await page.keyboard.press('Escape');
@@ -1107,7 +1116,7 @@ try {
 
   await test('a numbered list that carries on keeps its numbers', async () => {
     const page = await open('fresh');
-    await toggle(page);
+    await start(page);
     await page.getByRole('button', { name: 'Replace draft' }).waitFor();
     await page.keyboard.type('list the steps');
     await page.keyboard.press('Enter');
@@ -1121,7 +1130,7 @@ try {
 
   await test('Tab goes round the panel and never into Gmail', async () => {
     const page = await open('fresh');
-    await toggle(page);
+    await start(page);
     await page.getByRole('button', { name: 'Replace draft' }).waitFor();
     const where = () => page.evaluate(() => {
       const host = document.querySelector('[data-draft-editor]');
@@ -1142,7 +1151,7 @@ try {
   await test('Esc puts the cursor back where it was', async () => {
     const page = await open('fresh');
     await selectInDraft(page, 'lmk');
-    await toggle(page);
+    await start(page);
     await page.getByRole('button', { name: 'Replace draft' }).waitFor();
     await page.keyboard.press('Escape');
     await page.locator('[data-draft-editor]').waitFor({ state: 'detached' });
@@ -1153,7 +1162,7 @@ try {
   await test('Esc closes, hands focus back, and leaves the draft alone', async () => {
     const page = await open('fresh');
     const before = await draftText(page);
-    await toggle(page);
+    await start(page);
     await page.getByRole('button', { name: 'Replace draft' }).waitFor();
     await page.evaluate(() => (window.__keys.length = 0));
     await page.keyboard.press('Escape');
@@ -1169,6 +1178,8 @@ try {
   });
 
   await test('Ready on Reply: opening a reply writes one, with the whole thread read', async () => {
+    // Off by default: every reply it writes is paid for, used or not.
+    await worker.evaluate(() => chrome.storage.local.set({ replyOnOpen: true }));
     const page = await context.newPage();
     await page.goto('https://mail.google.com/mail/u/0/?case=none&older=1');
     const before = calls.length;
@@ -1210,7 +1221,7 @@ try {
     await page.locator('[data-rhada-pill]').waitFor({ state: 'detached' });
     delay = PACE;
     // The panel then works on what was typed, not on the reply it dropped.
-    await toggle(page);
+    await start(page);
     await page.getByRole('button', { name: 'Replace draft' }).waitFor();
     assert.match(calls.at(-1).prompt, /<draft>\nThanks Dana,\n<\/draft>\n\n<instruction>\nPolish this draft/);
     assert.equal(await shownText(page), rendered(POLISHED));
@@ -1225,7 +1236,7 @@ try {
     assert.equal(calls.length, before, 'nothing is sent until asked');
     assert.equal(await off.locator('[data-rhada-pill]').count(), 0);
     assert.equal(await off.locator('.kv').count(), 1, 'the thread is left as it was');
-    await toggle(off);
+    await start(off);
     await off.getByRole('button', { name: 'Replace draft' }).waitFor();
     assert.equal(await shownText(off), rendered(SUGGESTED));
     assert.equal(calls.length, before + 1);
@@ -1238,7 +1249,7 @@ try {
     await esc.goto('https://mail.google.com/mail/u/0/?case=none');
     const first = calls.length;
     await esc.getByRole('button', { name: 'Reply', exact: true }).click();
-    await toggle(esc);
+    await start(esc);
     await esc.locator('[data-draft-editor] .card.loading').waitFor();
     await esc.keyboard.press('Escape');
     await esc.locator('[data-draft-editor]').waitFor({ state: 'detached' });
@@ -1247,11 +1258,12 @@ try {
     assert.equal(await esc.locator('[data-rhada-pill]').count(), 0);
     delay = PACE;
     await esc.close();
+    await worker.evaluate(() => chrome.storage.local.remove('replyOnOpen'));
   });
 
   await test('one-tap replies on a reply, and none on a draft with text', async () => {
     const page = await open('empty');
-    await toggle(page);
+    await start(page);
     await page.getByRole('button', { name: 'Replace draft' }).waitFor();
     assert.deepEqual(await page.locator('.chips button').allInnerTexts(), ['Yes', 'Decline politely', 'Ask a question', 'Propose times']);
     await shot(page, 'panel-quick-replies');
@@ -1265,7 +1277,7 @@ try {
     await page.close();
 
     const draft = await open('fresh');
-    await toggle(draft);
+    await start(draft);
     await draft.getByRole('button', { name: 'Replace draft' }).waitFor();
     assert.equal(await draft.locator('.chips').isVisible(), false);
     await draft.close();
@@ -1273,7 +1285,7 @@ try {
 
   await test('when the writer sent the last message, an empty reply is a follow-up', async () => {
     const page = await open('empty', '&mine');
-    await toggle(page);
+    await start(page);
     await page.getByRole('button', { name: 'Replace draft' }).waitFor();
     const prompt = calls.at(-1).prompt;
     assert.match(prompt, /<message from="Sam Rivera <Sam@example.com>" date="[^"]*" writer="yes">/);
@@ -1286,7 +1298,7 @@ try {
   await test('a changed draft sent with Schedule send is learned from, in any language', async () => {
     await worker.evaluate(() => chrome.storage.local.remove(['edits', 'lessons']));
     const page = await open('empty');
-    await toggle(page);
+    await start(page);
     await page.getByRole('button', { name: 'Replace draft' }).waitFor();
     await page.keyboard.press('Enter');
     await page.locator('[data-draft-editor]').waitFor({ state: 'detached' });
@@ -1304,7 +1316,7 @@ try {
   await test('sending a changed draft teaches the next request; filling the blanks does not', async () => {
     await worker.evaluate(() => chrome.storage.local.remove(['edits', 'lessons']));
     const write = async (page) => {
-      await toggle(page);
+      await start(page);
       await page.getByRole('button', { name: 'Replace draft' }).waitFor();
       await page.keyboard.press('Enter');
       await page.locator('[data-draft-editor]').waitFor({ state: 'detached' });
@@ -1342,7 +1354,7 @@ try {
 
     // The next request shows the model how the writer edits.
     const next = await open('fresh');
-    await toggle(next);
+    await start(next);
     await next.getByRole('button', { name: 'Replace draft' }).waitFor();
     assert.match(calls.at(-1).body.messages[0].content, /<lessons>\n- Opens warmly and casually\.\n- Keeps replies short\.\n<\/lessons>/);
     assert.match(calls.at(-1).body.messages[0].content, /\n\n<past_edits>\n<edit>\n<before>\nHi Dana,\n\nHappy to help\.[\s\S]*<\/before>\n<after>\nHi Dana,\n\nSure thing, glad you asked\.[\s\S]*- Sam\n<\/after>\n<\/edit>\n<\/past_edits>$/);
@@ -1372,7 +1384,7 @@ try {
     await worker.evaluate((lessons) => chrome.storage.local.set({ lessons }), `${LESSONS}\n- Signs off with a first name.`);
     await waitFor(async () => (await options.locator('#lessons').inputValue()).endsWith('first name.'), 'new lessons to show');
     const readyOnReply = options.getByRole('switch', { name: 'Ready on Reply' });
-    assert.equal(await readyOnReply.isChecked(), true);
+    assert.equal(await readyOnReply.isChecked(), false);
     assert.equal(await options.getByRole('switch', { name: 'Learn from my edits' }).isChecked(), true);
     await shot(options, 'options-automatic', { whole: true });
     await options.getByRole('button', { name: 'Forget them' }).click();
@@ -1381,19 +1393,19 @@ try {
     assert.deepEqual(await keptEdits(), []);
     // A switch saves the moment it flips.
     await readyOnReply.click();
-    await waitFor(async () => (await worker.evaluate(async () => (await chrome.storage.local.get('replyOnOpen')).replyOnOpen)) === false, 'the switch to save');
+    await waitFor(async () => (await worker.evaluate(async () => (await chrome.storage.local.get('replyOnOpen')).replyOnOpen)) === true, 'the switch to save');
     await readyOnReply.click();
     await waitFor(async () => !('replyOnOpen' in (await worker.evaluate(() => chrome.storage.local.get('replyOnOpen')))), 'the default to clear');
-    // Back on, which is the default, so nothing is stored.
+    // Back off, which is the default, so nothing is stored.
     assert.equal(await worker.evaluate(async () => (await chrome.storage.local.get('replyOnOpen')).replyOnOpen), undefined);
-    assert.equal(await readyOnReply.isChecked(), true);
+    assert.equal(await readyOnReply.isChecked(), false);
     await options.close();
   });
 
   await test('the mic types what you say into the box, heard on this computer', async () => {
     const page = await open('fresh');
     await fakeVoice(page, 'local');
-    await toggle(page);
+    await start(page);
     await page.getByRole('button', { name: 'Replace draft' }).waitFor();
     await page.getByRole('button', { name: 'Speak' }).click();
     await page.getByRole('button', { name: 'Stop speaking' }).waitFor();
@@ -1414,7 +1426,7 @@ try {
     // No local model for the language: it says so once, and the mic goes away.
     const missing = await open('fresh');
     await fakeVoice(missing, 'unavailable');
-    await toggle(missing);
+    await start(missing);
     await missing.getByRole('button', { name: 'Replace draft' }).waitFor();
     await missing.getByRole('button', { name: 'Speak' }).click();
     await missing.getByRole('alert').filter({ hasText: "Voice isn't available in this browser. Type instead." }).waitFor();
@@ -1426,7 +1438,7 @@ try {
     // A browser that cannot promise on-device recognition gets no mic at all.
     const none = await open('fresh');
     await fakeVoice(none, 'none');
-    await toggle(none);
+    await start(none);
     await none.getByRole('button', { name: 'Replace draft' }).waitFor();
     assert.equal(await none.getByRole('button', { name: 'Speak' }).count(), 0);
     await none.close();
@@ -1436,7 +1448,7 @@ try {
     await worker.evaluate(() => chrome.storage.local.set({ model: 'meta/muse-spark-1.3' }));
     const page = await open('fresh');
     const before = calls.length;
-    await toggle(page);
+    await start(page);
     await page.getByRole('alert').waitFor();
     assert.equal(await page.getByRole('alert').innerText(), 'No provider runs "meta/muse-spark-1.3" with zero data retention. Pick another model in Options.');
     assert.equal(await page.getByRole('button', { name: 'Open Options' }).isVisible(), true);
@@ -1447,7 +1459,7 @@ try {
 
   await test('an answer from a provider outside the list is never shown', async () => {
     const page = await open('fresh');
-    await toggle(page);
+    await start(page);
     await page.getByRole('button', { name: 'Replace draft' }).waitFor();
     const before = await shownText(page);
     await page.keyboard.type('answer from elsewhere');
@@ -1475,7 +1487,7 @@ try {
 
   await test('a pasted screenshot goes to the model with its request, and stays with that turn', async () => {
     const page = await open('fresh');
-    await toggle(page);
+    await start(page);
     await page.getByRole('button', { name: 'Replace draft' }).waitFor();
     await pasteImage(page);
     await page.locator('.file:not(.reading) canvas').waitFor();
@@ -1505,7 +1517,7 @@ try {
 
   await test('Word and Excel are read here and sent as text, and a PDF goes to the model itself', async () => {
     const page = await open('fresh');
-    await toggle(page);
+    await start(page);
     await page.getByRole('button', { name: 'Replace draft' }).waitFor();
     const picker = page.locator('input[type="file"]');
     const file = (name, mimeType) => ({ name, mimeType, buffer: readFileSync(fixture(name)) });
@@ -1539,7 +1551,7 @@ try {
 
   await test('a model that cannot read images says so, and keeps the image for another try', async () => {
     const page = await open('fresh');
-    await toggle(page);
+    await start(page);
     await page.getByRole('button', { name: 'Replace draft' }).waitFor();
     await worker.evaluate(() => chrome.storage.local.set({ model: 'example/reads-text' }));
     await pasteImage(page);
@@ -1565,7 +1577,7 @@ try {
   await test('a rejected key shows the reason and a way to fix it', async () => {
     await worker.evaluate(() => chrome.storage.local.set({ openRouterKey: 'revoked' }));
     const page = await open('fresh');
-    await toggle(page);
+    await start(page);
     await page.getByRole('alert').waitFor();
     assert.equal(await page.getByRole('alert').innerText(), 'OpenRouter rejected the API key.');
     assert.equal(await page.getByRole('button', { name: 'Open Options' }).isVisible(), true);
@@ -1584,7 +1596,7 @@ try {
   await test('on any site, a text box is polished, then written in as typed text that Cmd+Z undoes', async () => {
     const page = await site('#plain');
     const before = await page.locator('#plain').inputValue();
-    await toggle(page);
+    await start(page);
     await page.getByRole('button', { name: 'Replace draft' }).waitFor();
     await shot(page, 'any-site');
     const { prompt } = calls.at(-1);
@@ -1603,7 +1615,7 @@ try {
 
   await test('on any site, Enter with only a sheet attached asks for it to be used', async () => {
     const page = await site('#plain');
-    await toggle(page);
+    await start(page);
     await page.getByRole('button', { name: 'Replace draft' }).waitFor();
     const before = calls.length;
     await page.locator('input[type="file"]').setInputFiles([{ name: 'prices.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: readFileSync(fixture('prices.xlsx')) }]);
@@ -1621,13 +1633,13 @@ try {
 
   await test('on any site, an editor gets the text as a paste, and a plain editable box with its lines', async () => {
     const page = await site('#editor');
-    await toggle(page);
+    await start(page);
     await page.getByRole('button', { name: 'Replace draft' }).waitFor();
     await page.keyboard.press('Enter');
     await page.locator('[data-draft-editor]').waitFor({ state: 'detached' });
     assert.equal(await page.evaluate(() => window.pasted), POLISHED.replace(/\*\*/g, ''), 'paragraphs stay apart');
     await page.locator('#editable').click();
-    await toggle(page);
+    await start(page);
     await page.getByRole('button', { name: 'Replace draft' }).waitFor();
     await page.keyboard.press('Enter');
     await page.locator('[data-draft-editor]').waitFor({ state: 'detached' });
@@ -1643,6 +1655,8 @@ try {
     assert.equal(await page.getByRole('alert').innerText(), 'Click into a text box.');
     // The panel sits over the top of this page, so the box is reached by Tab.
     await page.locator('#plain').focus();
+    await page.locator('.hint', { hasText: 'Enter runs it' }).waitFor();
+    await page.keyboard.press('Enter');
     await page.getByRole('button', { name: 'Replace draft' }).waitFor();
     assert.equal(await page.locator('[data-draft-editor]').count(), 1);
     await page.keyboard.press('Escape');
@@ -1651,11 +1665,15 @@ try {
 
   await test('on any site, Read this page is on by default, and turning it off is remembered for the site', async () => {
     const page = await site('#reply');
+    const before = calls.length;
     await toggle(page);
-    const chip = page.getByRole('button', { name: 'Read this page' });
-    // An empty box gets a suggested reply to the conversation around it at once.
+    const chip = page.getByRole('button', { name: 'Read this page', pressed: true });
+    await chip.waitFor();
+    await page.waitForTimeout(300);
+    assert.equal(calls.length, before, 'nothing runs on open');
+    // Enter on an empty box asks for a reply to the conversation around it.
+    await page.keyboard.press('Enter');
     await page.getByRole('button', { name: 'Replace draft' }).waitFor();
-    assert.equal(await chip.getAttribute('aria-pressed'), 'true');
     await shot(page, 'read-page');
     const { prompt } = calls.at(-1);
     assert.match(prompt, /<on_page>\nDana Lee 9:12 AM\n\nHi! We are a team of 20[\s\S]*before Friday\.\n<\/on_page>/);
@@ -1676,6 +1694,7 @@ try {
     assert.equal(await off.getAttribute('aria-pressed'), 'false');
     assert.equal(calls.length, asked, 'an empty box with the page off asks for nothing');
     await off.click();
+    await again.keyboard.press('Enter');
     await again.getByRole('button', { name: 'Replace draft' }).waitFor();
     assert.match(calls.at(-1).prompt, /<on_page>/);
     await waitFor(async () => !('example.net' in ((await worker.evaluate(() => chrome.storage.local.get('pageSites'))).pageSites ?? {})), 'the site to be back on the default');
@@ -1733,7 +1752,7 @@ try {
     await page.close();
 
     const chosen = await site('#reply');
-    await toggle(chosen);
+    await start(chosen);
     await chosen.getByRole('button', { name: 'Replace draft' }).waitFor();
     await chosen.locator('input[type="file"]').setInputFiles([{ name: 'prices.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: readFileSync(fixture('prices.xlsx')) }]);
     await waitFor(async () => (await chosen.locator('.file:not(.reading)').count()) === 1, 'the sheet to be read');
@@ -1778,7 +1797,8 @@ try {
       const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
       chrome.action.onClicked.dispatch(tab);
     });
-    await gmail.locator('[data-draft-editor]').waitFor();
+    await gmail.locator('[data-draft-editor] textarea').waitFor();
+    await gmail.keyboard.press('Enter');
     await gmail.getByRole('button', { name: 'Replace draft' }).waitFor();
     await other.close();
     await gmail.close();
@@ -1787,7 +1807,7 @@ try {
   await test('a Gmail tab open before the extension loaded still gets the panel', async () => {
     await early.locator('[g_editable="true"]').click();
     const pages = context.pages().length;
-    await toggle(early);
+    await start(early);
     await early.getByRole('button', { name: 'Replace draft' }).waitFor();
     assert.equal(context.pages().length, pages, 'no Options tab');
     await early.keyboard.press('Enter');

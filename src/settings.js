@@ -32,7 +32,7 @@ export const DEFAULTS = {
   replyInstruction: 'Write my reply to the latest message in the thread. Answer what it asks, briefly.',
 
   // Start writing a reply as soon as a reply box opens, so it is ready when the panel opens.
-  replyOnOpen: true,
+  replyOnOpen: false,
   // Keep how the writer changed the panel's text before sending, and show the model the latest few.
   learnFromEdits: true,
 };

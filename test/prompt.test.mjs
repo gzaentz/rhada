@@ -205,3 +205,12 @@ test('a first request with only a file asks for the file to be used, on top of t
   const text = buildMessages(SETTINGS, { thread: [{ from: 'Me', text: 'Here are 3 accounts.', mine: true }], draft: '', attachments: [{ name: 'one.txt', kind: 'text', text: 'Acme' }] })[1].content;
   assert.match(text, /nudges them about it, without repeating it\. Use what I attached\./);
 });
+
+test('a picked template outranks the first pass on a draft, and files added later go into it', () => {
+  const template = { name: 'Share', kind: 'template', text: 'Hi [first name], [Company] - [signal].' };
+  const sheet = { name: 'a.xlsx', kind: 'text', text: 'Acme' };
+  const first = buildMessages(SETTINGS, { thread: [], draft: 'Faisal, is this for now or later?', attachments: [template] })[1].content;
+  assert.match(first, /<instruction>\nWrite my email in the structure of the template I chose\./);
+  const later = buildMessages(SETTINGS, { thread: [], draft: 'Faisal, is this for now or later?', turns: [{ instruction: '', attachments: [template], result: 'x' }], attachments: [sheet] });
+  assert.match(later.at(-1).content, /Use what I attached\. Put its facts into the template I chose/);
+});

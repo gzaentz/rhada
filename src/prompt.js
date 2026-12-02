@@ -206,7 +206,11 @@ export function buildMessages(settings, context, edits = [], now = new Date()) {
     const fill = blanks.length ? `<to_fill>\n${safe(blanks.join('\n'))}\n</to_fill>\n\n` : '';
     // Files alone, after the first version, ask for them to be used.
     const added = files.some((f) => f.kind !== 'template');
-    let asked = text.trim() || (added ? (i ? ATTACHED : `${fallback} ${ATTACHED}`) : fallback);
+    // A template the writer picked outranks "keep my meaning": the draft only gives facts.
+    const picked = requests.slice(0, i + 1).some(([, f = []]) => f.some((x) => x.kind === 'template'));
+    const base = !i && picked && draft.trim() ? WITH_PICKED : fallback;
+    const use = picked ? `${ATTACHED} ${IN_PICKED}` : ATTACHED;
+    let asked = text.trim() || (added ? (i ? use : `${base} ${use}`) : base);
     // A typed request on another tool's draft may still take a template.
     if (!i && text.trim() && offered && draft.trim()) asked = `${asked} ${REPLACE_DRAFT}`;
     // The writer's sign-off goes with the first request, where it is followed best.
@@ -246,6 +250,10 @@ export function buildMessages(settings, context, edits = [], now = new Date()) {
 }
 
 export const ATTACHED = 'Use what I attached.';
+
+// Nothing typed, with a template the writer picked.
+export const WITH_PICKED = 'Write my email in the structure of the template I chose. The draft gives only facts, such as names, companies and signals: its wording and shape are replaced.';
+export const IN_PICKED = "Put its facts into the template I chose, filling every part. I am not sending the file itself.";
 
 // Added to the polish request for a draft another tool may have written.
 export const REPLACE_DRAFT = "This draft may not be mine. Choose from <templates> by the situation, as for an empty draft. If one fits, write my reply in its structure instead of polishing: its parts, opening, ask and closing replace the draft's, and the draft gives only facts, such as names, companies and signals.";

@@ -21,7 +21,7 @@ export const DEFAULTS = {
   lessons: '',
   // Links, prices, plans and codes the writer reuses, to fill an email's blanks.
   facts: '',
-  // Message structures to write with: [{ name, when, text }]. Older versions
+  // Message structures to write with: [{ name, when, text, variants? }]. Older versions
   // kept one text with a "# Name" line before each.
   templates: [],
   // The edit that runs when the panel opens on a draft with text.
@@ -44,17 +44,43 @@ export const EDITS_KEY = 'edits';
 export const EDITS_KEPT = 20;
 export const EDITS_SENT = 5;
 
-// The saved templates, cleaned: named, with text, at most 12.
+const cleanText = (text) => String(text ?? '').replace(/\r\n?/g, '\n').trim().slice(0, 4000);
+
+// The saved templates, cleaned: named, with text, at most 12. A template's
+// text is version A; `variants` (only when it has any) are B to F, each with
+// its own text, kept by letter so its results stay its own, and paused ones
+// left out of rotation.
 export function normalizeTemplates(saved) {
   const list = typeof saved === 'string' ? parseTemplates(saved) : Array.isArray(saved) ? saved : [];
   return list
-    .map((t) => ({
-      name: String(t?.name ?? '').trim().slice(0, 40),
-      when: String(t?.when ?? '').trim().slice(0, 300),
-      text: String(t?.text ?? '').replace(/\r\n?/g, '\n').trim().slice(0, 4000),
-    }))
+    .map((t) => {
+      const variants = normalizeVariants(t?.variants);
+      return {
+        name: String(t?.name ?? '').trim().slice(0, 40),
+        when: String(t?.when ?? '').trim().slice(0, 300),
+        text: cleanText(t?.text),
+        ...(variants.length && { variants }),
+      };
+    })
     .filter((t) => t.name && t.text)
     .slice(0, 12);
+}
+
+const LETTERS = ['B', 'C', 'D', 'E', 'F'];
+function normalizeVariants(list) {
+  const used = new Set();
+  const variants = [];
+  for (const raw of Array.isArray(list) ? list : []) {
+    const v = typeof raw === 'string' ? { text: raw } : raw;
+    const text = cleanText(v?.text);
+    if (!text) continue;
+    let label = String(v?.label ?? '').trim().toUpperCase();
+    if (!LETTERS.includes(label) || used.has(label)) label = LETTERS.find((l) => !used.has(l));
+    if (!label) break;
+    used.add(label);
+    variants.push({ label, text, ...(v?.paused && { paused: true }) });
+  }
+  return variants.sort((a, b) => a.label.localeCompare(b.label));
 }
 
 // Templates from a file join the saved ones. A saved one with the same name
@@ -79,7 +105,7 @@ export function fromLocalFile(saved, file, previous) {
   const before = previous ? read(previous) : { templates: [], facts: '', lessons: '' };
   const facts = String(saved.facts ?? '').trim();
   // A template still as the previous file wrote it takes the file's new version.
-  const same = (a, b) => a && b && a.when === b.when && a.text === b.text;
+  const same = (a, b) => a && b && a.when === b.when && a.text === b.text && JSON.stringify(a.variants ?? []) === JSON.stringify(b.variants ?? []);
   const olds = normalizeTemplates(before.templates);
   const fresh = normalizeTemplates(now.templates);
   const kept = normalizeTemplates(saved.templates).map((t) => {

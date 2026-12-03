@@ -3,6 +3,7 @@ import { textToHtml, textToNodes } from './format.js';
 import { BLANK } from './edits.js';
 import { createDictation } from './dictation.js';
 import { FOLLOW_UP } from './prompt.js';
+import { lineHashes, versions } from './variants.js';
 import { FileProblem, MAX_FILES, readAttachment } from './files.js';
 import { fieldOf, focusedField, pageContext, readField, readPage, replaceField } from './field.js';
 
@@ -490,6 +491,8 @@ function openPanel(body = findBody()) {
   // With no draft open, a thread on screen is enough to suggest a reply.
   const context = !IN_GMAIL ? (body ? pageContext() : null) : body ? readContext(body) : readOpenThread();
   const threadId = context ? threadKey(context) : '';
+  // One conversation, for a template test: a mail thread, or the page's address elsewhere.
+  const threadKeyHere = IN_GMAIL ? threadId : location.href.split('#')[0];
   const earlier = body ? written.get(body) : null;
   const resumed = earlier?.text === draft.text;
   // A forward is not a reply: it never takes or leaves a suggested reply.
@@ -634,6 +637,13 @@ function openPanel(body = findBody()) {
           if (seq !== guessSeq || touched || !host.isConnected) return;
           const index = typeof name === 'string' ? templateList.findIndex((t) => t.name === name) : -1;
           templateMode = name === '' ? 'none' : index >= 0 ? String(index) : 'auto';
+          // A template being tested shows the version this email gets.
+          if (index >= 0 && versions(templateList[index]).length > 1) {
+            templateMode = `${index}:A`;
+            return chrome.runtime.sendMessage({ type: 'variant-pick', template: name, key: threadKeyHere }).then((label) => {
+              if (seq === guessSeq && !touched && label) templateMode = `${index}:${label}`;
+            }, () => {});
+          }
         },
         () => {
           if (seq === guessSeq && !touched) templateMode = 'auto';
@@ -662,7 +672,10 @@ function openPanel(body = findBody()) {
     templateMenu.append(
       autoOption,
       option('none', 'No template'),
-      ...templates.map((template, i) => option(String(i), template.name)),
+      ...templates.flatMap((template, i) => {
+        const all = versions(template);
+        return all.length > 1 ? all.map((v) => option(`${i}:${v.label}`, `${template.name} · ${v.label}`)) : [option(String(i), template.name)];
+      }),
       option('edit', 'Edit templates…'),
     );
     templateMenu.addEventListener('change', () => {
@@ -936,6 +949,22 @@ function openPanel(body = findBody()) {
 
   // Older messages are expanded and read once, before the first request.
   let reading = null;
+  let seen = null;
+  // The template version the menu shows: { template, version, tested }.
+  function pickedTemplate() {
+    if (templateMode === 'auto' || templateMode === 'none') return null;
+    const [index, label] = templateMode.split(':');
+    const template = templateList[Number(index)];
+    if (!template) return null;
+    const all = versions(template);
+    return { template, version: all.find((v) => v.label === label) ?? all[0], tested: all.length > 1 };
+  }
+  // An email leaving the panel with a tested template counts as sent once per thread.
+  function logSend() {
+    const used = state.turns.flatMap((turn) => turn.attachments ?? []).findLast((f) => f.kind === 'template' && f.label);
+    if (!used || !seen) return;
+    tell({ type: 'variant-sent', send: { template: used.name, label: used.label, key: seen.key, theirs: seen.theirs, lines: seen.lines, own: lineHashes(state.result) } });
+  }
   async function gather(instruction, attachments) {
     if (context.thread.length) {
       reading ??= expandThread(body).then(() => {
@@ -946,6 +975,13 @@ function openPanel(body = findBody()) {
       await reading;
     }
     const onPage = pageOn && body.isConnected ? readPage(body) : '';
+    // What the thread looks like now, for telling later whether they answered.
+    seen = {
+      key: threadKeyHere,
+      theirs: IN_GMAIL && context.thread.length ? context.thread.filter((m) => !m.mine).length : null,
+      lines: onPage ? lineHashes(onPage) : null,
+    };
+    if (seen.theirs !== null || seen.lines) tell({ type: 'variant-check', seen });
     const turns = [...state.turns];
     return { ...context, onPage, templateMode: templateMode === 'none' ? 'none' : 'auto', draft: state.original, turns, instruction, attachments };
   }
@@ -953,10 +989,13 @@ function openPanel(body = findBody()) {
   // The template in the menu goes with the first request, and with the next
   // one after it is changed.
   function run(instruction, attachments = takeFiles()) {
-    const picked = templateList[Number(templateMode)];
+    const picked = pickedTemplate();
     const first = !state.turns.length;
-    if (picked && (first || templateChanged) && !attachments.some((f) => f.kind === 'template')) attachments = [...attachments, { name: picked.name, kind: 'template', text: picked.text }];
-    if (!instruction && templateChanged && !first) instruction = picked ? `Write it with my "${picked.name}" template.` : 'Write it in your own structure, without a template.';
+    if (picked && (first || templateChanged) && !attachments.some((f) => f.kind === 'template')) {
+      const { template, version, tested } = picked;
+      attachments = [...attachments, { name: template.name, kind: 'template', text: version.text, ...(tested && { label: version.label }) }];
+    }
+    if (!instruction && templateChanged && !first) instruction = picked ? `Write it with my "${picked.template.name}" template.` : 'Write it in your own structure, without a template.';
     templateChanged = false;
     follow(startJob(() => gather(instruction, attachments)), instruction, attachments);
   }
@@ -979,6 +1018,7 @@ function openPanel(body = findBody()) {
     replacing = false;
     if (!host.isConnected) return;
     if (wrote) {
+      logSend();
       written.set(body, { text: readBox(body).text, original: state.original, turns: state.turns });
       if (suggested?.threadId === threadId) suggested = null;
       close({ refocus: false });
@@ -1133,6 +1173,7 @@ function openPanel(body = findBody()) {
         new ClipboardItem({ 'text/html': blob('text/html', textToHtml(state.result)), 'text/plain': blob('text/plain', state.result) }),
       ]);
       second.textContent = 'Copied';
+      logSend();
     } catch {
       second.textContent = 'Could not copy';
     }

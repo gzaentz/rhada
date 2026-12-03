@@ -92,8 +92,21 @@ writes. Rhada fills the structure with facts from the conversation, your files
 and the page, never the template's own example names or numbers, and later
 changes keep to it unless you say otherwise.
 
+**Testing versions.** Under a template's message, **Add variant** writes another
+version of it, B to F, to test against A. When the template is used, Rhada
+takes the version sent least so far, keeps the same one for the rest of that
+thread, and the Template menu shows which (Research share · B); pick another
+there to override it. An email counts as sent when it leaves the panel with
+**Replace draft** or **Copy**, once per thread. It counts as answered when Rhada
+next reads that thread and finds a newer message from them: in Gmail, more of
+their messages; elsewhere, a new message line on the page around the box, with
+**Read this page** on. Options shows each version's sends, answers and reply
+rate, and says "too few to tell" below 30 sends. **Pause** takes a version out of
+rotation and keeps its results. Only letters, a thread key, counts and hashes
+of page lines are kept, in Rhada's own storage; never email text.
+
 To load many at once, save them as `extension/templates.local.json`, a list of
-`{"name", "when", "text"}` (or `{"templates": [...], "facts": "...", "lessons": "..."}` to
+`{"name", "when", "text", "variants"}` (variants optional: `[{"label": "B", "text": "..."}]`) (or `{"templates": [...], "facts": "...", "lessons": "..."}` to
 fill Facts and lessons too), and reload Rhada in `chrome://extensions`. New
 names are added, and a template or Facts box you haven't changed since the
 file's last version takes the new one; your own edits stay. Lessons in the file

@@ -1,6 +1,7 @@
 import { EDITS_KEPT, EDITS_KEY, EDITS_SENT, fromLocalFile, loadEdits, loadSettings, normalizeTemplates } from './settings.js';
 import { autoTemplates, buildMessages, guessMessages, inputsNeeded, readGuess, templateLine } from './prompt.js';
 import { cleanLessons, distillMessages, lesson } from './edits.js';
+import { LOG_KEY, markReplies, pickVersion, recordSend } from './variants.js';
 import { NetworkError, OpenRouterError, checkKey, costOf, editRequest, endpointsFor, guessRequest, isAllowed, keepNothing, modelExists, modelInputs, streamChat, zdrList } from './openrouter.js';
 
 // The API key stays out of reach of scripts running inside web pages.
@@ -225,6 +226,19 @@ async function guessTemplate(context) {
   return finish === 'stop' || finish === 'length' ? readGuess(text, names) : null;
 }
 
+// The template send log, changed one write at a time.
+const loadLog = async () => (await chrome.storage.local.get(LOG_KEY))[LOG_KEY] ?? [];
+let logWrites = Promise.resolve();
+function changeLog(change) {
+  logWrites = logWrites
+    .then(async () => {
+      const log = await loadLog();
+      const next = change(log);
+      if (next !== log) await chrome.storage.local.set({ [LOG_KEY]: next });
+    })
+    .catch(() => {});
+}
+
 // A draft Rhada wrote was sent: keep how the writer changed it, if they did.
 // Stored with the settings, so only the extension can read it.
 async function learn({ before, after }) {
@@ -294,9 +308,28 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     guessTemplate(msg.context).then(sendResponse, () => sendResponse(null));
     return true;
   }
+  // Template versions: which one to write next, and each send and reply.
+  if (msg?.type === 'variant-pick') {
+    loadSettings().then(
+      async (settings) => {
+        const template = normalizeTemplates(settings.templates).find((t) => t.name === msg.template);
+        sendResponse(template ? pickVersion(template, await loadLog(), msg.key).label : null);
+      },
+      () => sendResponse(null),
+    );
+    return true;
+  }
+  if (msg?.type === 'variant-sent') {
+    changeLog((log) => recordSend(log, msg.send));
+    return false;
+  }
+  if (msg?.type === 'variant-check') {
+    changeLog((log) => markReplies(log, msg.seen));
+    return false;
+  }
   if (msg?.type === 'templates') {
     loadSettings().then(
-      (settings) => sendResponse(normalizeTemplates(settings.templates).map(({ name, text }) => ({ name, text }))),
+      (settings) => sendResponse(normalizeTemplates(settings.templates).map(({ name, text, variants }) => ({ name, text, variants }))),
       () => sendResponse([]),
     );
     return true;

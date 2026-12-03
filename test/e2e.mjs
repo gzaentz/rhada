@@ -1592,10 +1592,10 @@ try {
     await page.close();
   });
 
-  const site = async (box) => {
+  const site = async (box, path = 'compose') => {
     await worker.evaluate(() => chrome.storage.local.set({ openRouterKey: 'sk-or-test-fake' }));
     const page = await context.newPage();
-    await page.goto('https://example.net/compose');
+    await page.goto(`https://example.net/${path}`);
     if (box) await page.locator(box).click();
     return page;
   };
@@ -1823,6 +1823,52 @@ try {
     await chosen.keyboard.press('Escape');
     await worker.evaluate(() => chrome.storage.local.remove(['templates', 'pageSites', 'facts']));
     await chosen.close();
+  });
+
+  await test('a template with variants takes turns by thread, shows which in the menu, and counts sends and answers', async () => {
+    await worker.evaluate(() => chrome.storage.local.set({ templates: [{ name: 'Research share', when: 'They asked for accounts', text: 'Version A for [Company]', variants: [{ label: 'B', text: 'Version B for [Company]' }] }] }));
+    await worker.evaluate(() => chrome.storage.local.remove('variantLog'));
+    const log = async () => (await worker.evaluate(() => chrome.storage.local.get('variantLog'))).variantLog ?? [];
+    guessAnswer = 'Template: Research share';
+    const write = async (path, label) => {
+      const page = await site('#reply', path);
+      await toggle(page);
+      const menu = page.getByRole('combobox', { name: 'Template' });
+      await waitFor(async () => (await menu.inputValue()) === `0:${label}`, `version ${label} in the menu`);
+      assert.equal(await menu.locator('option:checked').textContent(), `Research share · ${label}`);
+      const asked = calls.length;
+      await page.locator('[data-draft-editor] textarea').focus();
+      await page.keyboard.press('Enter');
+      await waitFor(() => calls.length > asked, 'the request');
+      assert.match(calls.at(-1).prompt, new RegExp(`<template name="Research share" chosen="yes">\\nVersion ${label} for`));
+      await page.getByRole('button', { name: 'Replace draft' }).click();
+      return page;
+    };
+    (await write('thread-1', 'A')).close();
+    await waitFor(async () => (await log()).length === 1, 'the first send to be counted');
+    (await write('thread-2', 'B')).close();
+    await waitFor(async () => (await log()).length === 2, 'the second send to be counted');
+    assert.deepEqual((await log()).map((e) => [e.label, e.key, e.replied]), [['A', 'https://example.net/thread-1', false], ['B', 'https://example.net/thread-2', false]]);
+    // Back in the first thread, their new message on the page counts as an answer, and the thread keeps A.
+    const again = await site('#reply', 'thread-1');
+    await again.locator('#reply').evaluate((box) => box.parentElement.append(Object.assign(document.createElement('p'), { textContent: 'These look great, can we talk on Tuesday afternoon about the first one?' })));
+    await toggle(again);
+    await waitFor(async () => (await log())[0].replied === true, 'the answer to be counted');
+    assert.equal((await log())[1].replied, false);
+    await waitFor(async () => (await again.getByRole('combobox', { name: 'Template' }).inputValue()) === '0:A', 'the thread keeps its version');
+    await again.keyboard.press('Escape');
+    await again.close();
+    // Options shows each version's results.
+    const options = await context.newPage();
+    await options.goto(`chrome-extension://${extensionId}/options.html`);
+    await options.getByText('1 sent · 1 replied · too few to tell').waitFor();
+    await options.getByLabel('Variant B message').waitFor();
+    await shot(options, 'template-variants', { whole: true });
+    await options.getByRole('button', { name: 'Pause variant B' }).click();
+    await waitFor(async () => (await worker.evaluate(() => chrome.storage.local.get('templates'))).templates[0].variants[0].paused === true, 'the pause to save');
+    await options.close();
+    await worker.evaluate(() => chrome.storage.local.remove(['templates', 'variantLog']));
+    guessAnswer = 'Template: none';
   });
 
   await test('where Rhada cannot run, the shortcut goes to Gmail instead of opening Options', async () => {

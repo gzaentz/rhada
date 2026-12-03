@@ -71,6 +71,12 @@
       .template .row { margin-bottom: 10px; }
       .template .sub { display: block; margin: 12px 0 6px; color: var(--muted); font-size: 12.5px; line-height: 18px; }
       #templateList:not(:empty) { margin-bottom: 14px; }
+      .version + .version { margin-top: 4px; }
+      .template .version-head { display: flex; justify-content: space-between; gap: 12px; }
+      .version-head .stats { color: var(--muted); }
+      .version[data-paused] textarea { opacity: .55; }
+      .version-actions { display: flex; gap: 8px; margin-top: 6px; }
+      .template > button.add { margin-top: 10px; }
       button.add { color: var(--fg); }
       details { margin-top: 48px; padding-top: 18px; border-top: 1px solid var(--line); }
       summary { display: inline-flex; align-items: center; gap: 9px; cursor: pointer; color: var(--muted);
@@ -199,7 +205,7 @@
           <h2>Templates</h2>
           <div id="templateList"></div>
           <button type="button" id="addTemplate" class="add">Add template</button>
-          <p class="help">Pick one from the panel's Template menu, or leave it on Auto: Rhada then uses the one whose "Use when" fits the email.</p>
+          <p class="help">Rhada picks the one whose "Use when" fits the email, and the panel's Template menu shows it before you press Enter. Add variants to test other versions: Rhada takes turns between them and counts which ones get answers.</p>
         </section>
 
         <details>

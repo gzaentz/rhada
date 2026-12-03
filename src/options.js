@@ -1,4 +1,5 @@
 import { DEFAULTS, EDITS_KEY, FLAGS, loadEdits, loadSettings, normalizeTemplates } from './settings.js';
+import { LOG_KEY, describeStats, variantStats } from './variants.js';
 import { CONTRACT } from './prompt.js';
 
 // Every change saves as you go. The key and model are checked once you leave
@@ -110,7 +111,13 @@ loadSettings().then((settings) => {
   else field('openRouterKey').focus();
 });
 count();
+const showStats = (log = []) => {
+  stats = variantStats(log);
+  list.querySelectorAll('.template').forEach((card) => card.refresh?.());
+};
+chrome.storage.local.get(LOG_KEY).then((got) => showStats(got[LOG_KEY]));
 chrome.storage.onChanged.addListener((changes) => {
+  if (LOG_KEY in changes) showStats(changes[LOG_KEY].newValue);
   if (EDITS_KEY in changes) count();
   // New lessons appear unless you are changing them yourself.
   if ('lessons' in changes && saved) {
@@ -179,7 +186,12 @@ document.getElementById('shortcuts').addEventListener('click', () => {
 const list = document.getElementById('templateList');
 const addButton = document.getElementById('addTemplate');
 
-function addCard({ name = '', when = '', text = '' } = {}) {
+// Version A is the template's message; Add variant tests others against it.
+// Each shows how many emails it went out in and how many got an answer.
+let stats = {};
+const statsLine = (card, label) => describeStats(stats[card.querySelector('.name-input').value.trim()]?.[label]);
+
+function addCard({ name = '', when = '', text = '', variants = [] } = {}) {
   const card = document.createElement('div');
   card.className = 'template';
   const top = document.createElement('div');
@@ -191,12 +203,34 @@ function addCard({ name = '', when = '', text = '' } = {}) {
   const whenLabel = Object.assign(document.createElement('span'), { className: 'sub', textContent: 'Use when' });
   const whenInput = Object.assign(document.createElement('input'), { value: when, placeholder: 'A prospect asks to see accounts', maxLength: 300 });
   whenInput.setAttribute('aria-label', 'Use when');
-  const textLabel = Object.assign(document.createElement('span'), { className: 'sub', textContent: 'Message' });
-  const textInput = Object.assign(document.createElement('textarea'), { value: text, placeholder: 'Hi [first name],\n\nI ran some research for [their company]. These 3 stood out: …' });
-  textInput.setAttribute('aria-label', 'Template message');
-  card.append(top, whenLabel, whenInput, textLabel, textInput);
+  const versionsBox = document.createElement('div');
+  versionsBox.className = 'versions';
+  const addVariant = Object.assign(document.createElement('button'), { type: 'button', className: 'add', textContent: 'Add variant' });
+  card.append(top, whenLabel, whenInput, versionsBox, addVariant);
+  addVersion(card, versionsBox, { label: 'A', text });
+  for (const variant of variants) addVersion(card, versionsBox, variant);
+  const refresh = () => {
+    const tested = versionsBox.children.length > 1;
+    versionsBox.querySelectorAll('.version').forEach((row) => {
+      row.querySelector('.label').textContent = tested ? `Message · ${row.dataset.label}` : 'Message';
+      row.querySelector('.stats').hidden = !tested;
+      row.querySelector('.stats').textContent = statsLine(card, row.dataset.label);
+    });
+    addVariant.hidden = versionsBox.children.length >= 6;
+  };
+  card.refresh = refresh;
+  refresh();
+  addVariant.addEventListener('click', () => {
+    const used = new Set([...versionsBox.children].map((row) => row.dataset.label));
+    const label = ['B', 'C', 'D', 'E', 'F'].find((l) => !used.has(l));
+    addVersion(card, versionsBox, { label, text: '' }).focus();
+    refresh();
+  });
   remove.setAttribute('aria-label', `Remove template ${name || ''}`.trim());
-  nameInput.addEventListener('input', () => remove.setAttribute('aria-label', `Remove template ${nameInput.value.trim()}`.trim()));
+  nameInput.addEventListener('input', () => {
+    remove.setAttribute('aria-label', `Remove template ${nameInput.value.trim()}`.trim());
+    refresh();
+  });
   remove.addEventListener('click', () => {
     card.remove();
     saveTemplates();
@@ -206,6 +240,50 @@ function addCard({ name = '', when = '', text = '' } = {}) {
   return nameInput;
 }
 
+// One version's message, with its results, and for B on: Pause and Remove.
+function addVersion(card, box, { label, text = '', paused = false }) {
+  const row = document.createElement('div');
+  row.className = 'version';
+  row.dataset.label = label;
+  if (paused) row.dataset.paused = '';
+  const head = document.createElement('div');
+  head.className = 'sub version-head';
+  const name = Object.assign(document.createElement('span'), { className: 'label' });
+  const result = Object.assign(document.createElement('span'), { className: 'stats' });
+  head.append(name, result);
+  const input = Object.assign(document.createElement('textarea'), {
+    value: text,
+    placeholder: label === 'A' ? 'Hi [first name],\n\nI ran some research for [their company]. These 3 stood out: …' : 'Another way to write it, to test against A',
+  });
+  input.setAttribute('aria-label', label === 'A' ? 'Template message' : `Variant ${label} message`);
+  row.append(head, input);
+  if (label !== 'A') {
+    const actions = document.createElement('div');
+    actions.className = 'version-actions';
+    const pause = Object.assign(document.createElement('button'), { type: 'button', textContent: paused ? 'Resume' : 'Pause' });
+    pause.setAttribute('aria-label', `${paused ? 'Resume' : 'Pause'} variant ${label}`);
+    const drop = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Remove' });
+    drop.setAttribute('aria-label', `Remove variant ${label}`);
+    pause.addEventListener('click', () => {
+      const now = !('paused' in row.dataset);
+      if (now) row.dataset.paused = '';
+      else delete row.dataset.paused;
+      pause.textContent = now ? 'Resume' : 'Pause';
+      pause.setAttribute('aria-label', `${now ? 'Resume' : 'Pause'} variant ${label}`);
+      saveTemplates();
+    });
+    drop.addEventListener('click', () => {
+      row.remove();
+      card.refresh();
+      saveTemplates();
+    });
+    actions.append(pause, drop);
+    row.append(actions);
+  }
+  box.append(row);
+  return input;
+}
+
 let templateTimer = 0;
 function saveTemplates() {
   clearTimeout(templateTimer);
@@ -213,7 +291,11 @@ function saveTemplates() {
   queue = queue.then(async () => {
     const templates = [...list.querySelectorAll('.template')].map((card) => {
       const [name, when] = card.querySelectorAll('input');
-      return { name: name.value.trim(), when: when.value.trim(), text: card.querySelector('textarea').value.trim() };
+      const [first, ...rest] = card.querySelectorAll('.version');
+      const variants = rest
+        .map((row) => ({ label: row.dataset.label, text: row.querySelector('textarea').value.trim(), ...('paused' in row.dataset && { paused: true }) }))
+        .filter((v) => v.text);
+      return { name: name.value.trim(), when: when.value.trim(), text: first.querySelector('textarea').value.trim(), ...(variants.length && { variants }) };
     });
     // A half-written card is kept as typed; the panel shows only finished ones.
     const kept = templates.filter((t) => t.name || t.when || t.text);

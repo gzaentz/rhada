@@ -30,6 +30,8 @@ const { values: opts } = parseArgs({
     runs: { type: 'string', default: '1' },
     only: { type: 'string' },
     'max-cost': { type: 'string', default: '0.50' },
+    // How much the model reasons first: none (as the extension sends), low, medium or high.
+    reasoning: { type: 'string', default: 'none' },
     // Also send your own last 5 edits and lessons, read from Chrome, as the extension does.
     mine: { type: 'boolean', default: false },
     // Print every reply, not only failed ones.
@@ -73,11 +75,18 @@ for (const r of results) {
   if (r.problems.length || opts.show) console.log(r.text.replace(/^/gm, '      | '));
 }
 const failed = results.filter((r) => r.problems.length).length;
-console.log(`\n${results.length - failed}/${results.length} passed on ${settings.model}, $${spent.toFixed(4)}`);
+const ms = results.map((r) => r.ms).sort((a, b) => a - b);
+const at = (q) => (ms[Math.min(ms.length - 1, Math.floor(q * ms.length))] / 1000).toFixed(1);
+console.log(`\n${results.length - failed}/${results.length} passed on ${settings.model}${opts.reasoning === 'none' ? '' : ` (reasoning ${opts.reasoning})`}, $${spent.toFixed(4)}, ${at(0.5)} s median, ${at(0.9)} s at p90`);
 process.exit(failed || results.length < jobs.length ? 1 : 0);
 
 // One case, one real request, the way the extension makes it.
-async function run({ c, run }) {
+async function run(job) {
+  const started = Date.now();
+  return { ...(await runCase(job)), ms: Date.now() - started };
+}
+
+async function runCase({ c, run }) {
   const context = {
     thread: (c.thread ?? []).map((m) => ({ date: '', ...m })),
     to: c.to ?? [],
@@ -104,7 +113,7 @@ async function run({ c, run }) {
     const { finish, usage } = await streamChat({
       apiKey,
       signal: AbortSignal.timeout(120_000),
-      body: editRequest({ model: settings.model, messages, only, needed: inputsNeeded(messages) }),
+      body: editRequest({ model: settings.model, messages, only, needed: inputsNeeded(messages), reasoning: opts.reasoning }),
       onText: (piece) => (text += line.push(piece)),
       onWait() {},
       onProvider(name) {
@@ -132,7 +141,7 @@ async function guess(c, run, context, now) {
       const { usage } = await streamChat({
         apiKey,
         signal: AbortSignal.timeout(60_000),
-        body: guessRequest({ model: settings.model, messages, only }),
+        body: guessRequest({ model: settings.model, messages, only, reasoning: opts.reasoning }),
         onText: (piece) => (text += piece),
         onWait() {},
         onProvider(name) {

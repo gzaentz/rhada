@@ -35,17 +35,18 @@ async function request(path, { apiKey, ...init } = {}) {
 
 // The body of one edit request, as the extension sends it. `only` names the
 // zero-retention endpoints allowed; `needed` is what the messages need read.
-export function editRequest({ model, messages, only, needed = [] }) {
+export function editRequest({ model, messages, only, needed = [], reasoning = 'none' }) {
   return {
     model,
-    max_tokens: 8000,
+    // Reasoning, when asked for, comes out of the same budget.
+    max_tokens: reasoning === 'none' ? 8000 : 16000,
     // Only endpoints that keep nothing once they answer. OpenRouter
     // fails the request rather than fall back to one that keeps data.
     provider: { zdr: true, data_collection: 'deny', only },
     // No reasoning before answering: edits should feel instant, and models that
     // reason spend their output on it (measured on DeepSeek and Inkling).
     // A model that must reason says so in its error.
-    reasoning: { effort: 'none' },
+    reasoning: { effort: reasoning },
     // A PDF is read by the model itself, on the same endpoint. Left to
     // OpenRouter, it could go to an outside reader (Mistral OCR) first.
     ...(needed.includes('file') && { plugins: [{ id: 'file-parser', pdf: { engine: 'native' } }] }),
@@ -54,8 +55,9 @@ export function editRequest({ model, messages, only, needed = [] }) {
 }
 
 // The template guess: the same request, cut off after its first line.
+// A model that reasons first needs room for that before its one line.
 export function guessRequest(args) {
-  return { ...editRequest(args), max_tokens: 400, stop: ['\n'] };
+  return { ...editRequest(args), max_tokens: (args.reasoning ?? 'none') === 'none' ? 400 : 4000, stop: ['\n'] };
 }
 
 // Streams one chat completion. Resolves to { finish, usage }: the finish reason

@@ -93,7 +93,8 @@ export function addTemplates(saved, incoming) {
 
 // What a templates.local.json adds: a list of templates, or { templates, facts }.
 // Facts and templates the writer has not changed since the previous version of
-// the file take the new version; what they typed or edited stays.
+// the file follow the file: its new text, its new versions, and its removals.
+// What they typed or edited stays.
 export function fromLocalFile(saved, file, previous) {
   const read = (text) => {
     const data = text ? JSON.parse(text) : null;
@@ -104,13 +105,22 @@ export function fromLocalFile(saved, file, previous) {
   const now = read(file);
   const before = previous ? read(previous) : { templates: [], facts: '', lessons: '' };
   const facts = String(saved.facts ?? '').trim();
-  // A template still as the previous file wrote it takes the file's new version.
-  const same = (a, b) => a && b && a.when === b.when && a.text === b.text && JSON.stringify(a.variants ?? []) === JSON.stringify(b.variants ?? []);
+  const sameText = (a, b) => a.when === b.when && a.text === b.text;
+  const versions = (t) => JSON.stringify(t.variants ?? []);
   const olds = normalizeTemplates(before.templates);
   const fresh = normalizeTemplates(now.templates);
-  const kept = normalizeTemplates(saved.templates).map((t) => {
+  const kept = normalizeTemplates(saved.templates).flatMap((t) => {
+    const old = olds.find((o) => o.name === t.name);
     const next = fresh.find((f) => f.name === t.name);
-    return next && same(t, olds.find((o) => o.name === t.name)) ? next : t;
+    if (!old) return [t];
+    // One the file dropped goes too, unless the writer made it their own.
+    if (!next) return sameText(t, old) && versions(t) === versions(old) ? [] : [t];
+    const body = sameText(t, old) ? next : t;
+    // Versions under test follow the file when it changes them and the writer
+    // has none of their own, or left the file's as they were.
+    const fromFile = versions(next) !== versions(old) && (!t.variants || versions(t) === versions(old));
+    const variants = fromFile ? next.variants : t.variants;
+    return [{ name: t.name, when: body.when, text: body.text, ...(variants?.length && { variants }) }];
   });
   return {
     templates: addTemplates(kept, now.templates),

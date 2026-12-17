@@ -107,9 +107,9 @@ async function shortcut() {
 // One port per edit. Closing the port cancels the request. A request with
 // `prefetch` comes from a reply box that just opened (Ready on Reply): it runs
 // only when that setting is on and a key is saved, and says so with `start`.
-// A templates.local.json beside the manifest (kept out of git) is added when
+// A templates.local.json beside the manifest (kept out of git) is read when
 // Rhada is installed or reloaded, once per version of the file, so a template
-// removed in Options stays removed.
+// removed in Options stays removed until the file changes it.
 chrome.runtime.onInstalled.addListener(async () => {
   const file = await fetch(chrome.runtime.getURL('templates.local.json')).then((r) => (r.ok ? r.text() : ''), () => '');
   const saved = await chrome.storage.local.get(['templates', 'facts', 'templatesFile']);

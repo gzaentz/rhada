@@ -109,7 +109,8 @@ To load many at once, save them as `extension/templates.local.json`, a list of
 `{"name", "when", "text", "variants"}` (variants optional: `[{"label": "B", "text": "..."}]`) (or `{"templates": [...], "facts": "...", "lessons": "..."}` to
 fill Facts and lessons too), and reload Rhada in `chrome://extensions`. New
 names are added, and a template or Facts box you haven't changed since the
-file's last version takes the new one; your own edits stay. Lessons in the file
+file's last version takes the new one, versions included, and one the file
+drops is removed; your own edits stay. Lessons in the file
 replace the learned ones whenever the file brings new lessons, and learning
 goes on from there. The file is kept out of git.
 

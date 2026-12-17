@@ -45,3 +45,19 @@ test('a new version of the local file updates templates the writer left as they 
   const saved = { templates: [{ name: 'A', when: '', text: 'old' }, { name: 'B', when: '', text: 'edited' }] };
   assert.deepEqual(fromLocalFile(saved, v2, v1).templates, [{ name: 'A', when: '', text: 'new' }, { name: 'B', when: '', text: 'edited' }]);
 });
+
+test('a new version of the local file brings its versions and its removals, and leaves what the writer changed', () => {
+  const v1 = JSON.stringify([{ name: 'Share', text: 'a', variants: [{ label: 'B', text: 'old b' }] }, { name: 'Share - promo', text: 'p' }, { name: 'Mine now', text: 'm' }]);
+  const v2 = JSON.stringify([{ name: 'Share', text: 'a', variants: [{ label: 'B', text: 'b' }, { label: 'C', text: 'c' }] }]);
+  // Saved before versions loaded: the text is the file's, the versions are missing.
+  const saved = { templates: [{ name: 'Share', when: '', text: 'a' }, { name: 'Share - promo', when: '', text: 'p' }, { name: 'Mine now', when: '', text: 'edited' }, { name: 'Typed', when: '', text: 't' }] };
+  assert.deepEqual(fromLocalFile(saved, v2, v1).templates, [
+    { name: 'Share', when: '', text: 'a', variants: [{ label: 'B', text: 'b' }, { label: 'C', text: 'c' }] },
+    { name: 'Mine now', when: '', text: 'edited' },
+    { name: 'Typed', when: '', text: 't' },
+  ]);
+  // Versions the writer changed stay, while the unchanged text still follows the file.
+  const own = { templates: [{ name: 'Share', when: '', text: 'a', variants: [{ label: 'B', text: 'my b' }] }] };
+  const v3 = JSON.stringify([{ name: 'Share', text: 'a2', variants: [{ label: 'B', text: 'b' }] }]);
+  assert.deepEqual(fromLocalFile(own, v3, v1).templates, [{ name: 'Share', when: '', text: 'a2', variants: [{ label: 'B', text: 'my b' }] }]);
+});

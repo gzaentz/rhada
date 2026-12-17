@@ -42,8 +42,10 @@ export function editRequest({ model, messages, only, needed = [] }) {
     // Only endpoints that keep nothing once they answer. OpenRouter
     // fails the request rather than fall back to one that keeps data.
     provider: { zdr: true, data_collection: 'deny', only },
-    // Models that reason before answering do it briefly: edits should feel instant.
-    reasoning: { effort: 'low' },
+    // No reasoning before answering: edits should feel instant, and models that
+    // reason spend their output on it (measured on DeepSeek and Inkling).
+    // A model that must reason says so in its error.
+    reasoning: { effort: 'none' },
     // A PDF is read by the model itself, on the same endpoint. Left to
     // OpenRouter, it could go to an outside reader (Mistral OCR) first.
     ...(needed.includes('file') && { plugins: [{ id: 'file-parser', pdf: { engine: 'native' } }] }),

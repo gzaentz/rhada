@@ -127,7 +127,8 @@ text files such as .csv work, up to 6 at a time. They go with your next
 instruction, or alone if you press **Enter** on an empty box, and the model
 keeps them for the rest of the conversation. Word and Excel are read on this
 computer and only their text is sent. Images are sent at most 1568 px a side.
-PDFs are read by the model itself.
+PDFs are read by the model itself; when yours can't read them (the default
+can't), that one request goes to `anthropic/claude-haiku-5.5`, which can.
 
 **Cost and time.** Under each result the panel shows how long the model took
 and what OpenRouter charged, such as `4.2 s · 1.3¢`.
@@ -188,9 +189,10 @@ edit. Its text is `CONTRACT` in `src/prompt.js`.
 ## Model and privacy
 
 - **Model** in Options takes any ID from openrouter.ai/models. The default is
-  `anthropic/claude-haiku-5.5`: fast, cheap, and served only by Amazon Bedrock
-  and Google Vertex with zero retention. For harder emails, try
-  `anthropic/claude-sonnet-5.5`.
+  `deepseek/deepseek-v4.1-flash-1214`, with reasoning off: in a blind test on
+  32 emails (Dec 2026) it was preferred over Claude Haiku 5.5 19 to 10, at
+  about a quarter of the cost, and it answers faster. Claude Haiku 5.5 and
+  Sonnet 5.5 still work; Sonnet did not beat Haiku in the same test.
 - The model sees your settings, the draft text, the subject, the recipients,
   the messages of the open thread (the newest, up to about 40,000 tokens) and
   your latest 5 kept edits and the lessons learned from them. It does not see your signature, quoted mail or
@@ -212,7 +214,8 @@ edit. Its text is `CONTRACT` in `src/prompt.js`.
 - Files you add go only inside your requests, to the same zero-retention
   endpoints. A PDF is read by the model's own provider: Rhada asks OpenRouter
   for native reading, so it never goes to an outside PDF reader. If your model
-  cannot read images or PDFs, the panel says so and sends nothing.
+  cannot read what you added, that request goes to Claude Haiku 5.5 on Amazon
+  Bedrock or Google Vertex instead.
 - Speech never leaves this computer. Recognition runs only with Chrome's
   on-device setting, and never falls back to a speech service. The words it
   types go into the box, and only what you run is sent.
@@ -220,7 +223,8 @@ edit. Its text is `CONTRACT` in `src/prompt.js`.
   public zero-retention list that keep nothing once they answer. Endpoints
   with "Safety Retention", which keep requests to check for abuse, are left
   out whatever your OpenRouter privacy setting says. For the default model
-  that leaves Amazon Bedrock and Google Vertex. If none is up, or the list
+  that is a few dozen hosts, such as Fireworks, Together and DeepInfra; for
+  Claude Haiku 5.5, Amazon Bedrock and Google Vertex. If none is up, or the list
   cannot be read, the request fails instead of going anywhere else. Options
   checks that the model has one. If OpenRouter still names another
   provider on the answer, the answer is thrown away unread.
@@ -257,8 +261,8 @@ edit. Its text is `CONTRACT` in `src/prompt.js`.
 - Files go again with every later change, so a large PDF costs more each time.
 - Every change sends the whole conversation again. With the default model a
   change costs well under a cent.
-- Stopping a request does not always stop its charge: Amazon Bedrock bills the
-  whole answer. Ready on Reply waits a second after the reply opens, so a reply
+- Stopping a request does not always stop its charge: some providers, such as
+  Amazon Bedrock, bill the whole answer. Ready on Reply waits a second after the reply opens, so a reply
   you start typing at once costs nothing.
 
 ## Develop

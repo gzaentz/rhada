@@ -82,6 +82,8 @@ const noProvider = (model) => `No provider runs "${model}" with zero data retent
 // worker runs. If OpenRouter cannot say, the request goes ahead and its own
 // error, if any, is shown.
 const inputs = new Map();
+// Reads PDFs, for an edit whose files the chosen model cannot read.
+const READER = 'anthropic/claude-haiku-5.5';
 async function cannotRead(model, needed) {
   if (!needed.length) return null;
   if (!inputs.has(model)) inputs.set(model, modelInputs(model, { signal: AbortSignal.timeout(10_000) }).catch(() => null));
@@ -142,9 +144,12 @@ chrome.runtime.onConnect.addListener((port) => {
     const started = Date.now();
     const messages = buildMessages(settings, context, edits);
     const needed = inputsNeeded(messages);
+    // A model that cannot read what was added hands this one edit to one that can.
+    let model = settings.model;
     try {
-      const unreadable = await cannotRead(settings.model, needed);
-      if (unreadable) {
+      const unreadable = await cannotRead(model, needed);
+      if (unreadable && model !== READER && !(await cannotRead(READER, needed))) model = READER;
+      else if (unreadable) {
         post({ type: 'error', code: 'settings', message: unreadable });
         return;
       }
@@ -159,12 +164,12 @@ chrome.runtime.onConnect.addListener((port) => {
         post({ type: 'delta', text: piece });
       };
       const attempt = async () => {
-        const { only, endpoints } = await allowedFor(settings.model);
+        const { only, endpoints } = await allowedFor(model);
         if (!only.length) return null;
         return streamChat({
           apiKey: settings.openRouterKey,
           signal: AbortSignal.any([cancel.signal, AbortSignal.timeout(120_000)]),
-          body: editRequest({ model: settings.model, messages, only, needed }),
+          body: editRequest({ model, messages, only, needed }),
           onText: (piece) => show(line.push(piece)),
           // Chrome stops an idle worker after 30 s. A message on the port while
           // the model is still thinking keeps this one awake.
@@ -183,7 +188,7 @@ chrome.runtime.onConnect.addListener((port) => {
         return attempt();
       });
       if (!result) {
-        post({ type: 'error', code: 'settings', message: noProvider(settings.model) });
+        post({ type: 'error', code: 'settings', message: noProvider(model) });
         return;
       }
       const { finish, usage } = result;
@@ -194,7 +199,7 @@ chrome.runtime.onConnect.addListener((port) => {
       // Never offer half an email as the result.
       else post({ type: 'error', message: 'The edit was cut off before it finished. Try again.' });
     } catch (err) {
-      const problem = describe(err, settings.model);
+      const problem = describe(err, model);
       if (problem) post({ type: 'error', ...problem });
     }
   });

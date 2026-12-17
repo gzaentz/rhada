@@ -255,7 +255,9 @@ const rendered = (text) => text.replace(/\*\*/g, '').replace(/\[([^\]]+)\]\([^)]
 const textOf = (content) => (typeof content === 'string' ? content : content.filter((part) => part.type === 'text').map((part) => part.text).join('\n'));
 const partsOf = (content) => (typeof content === 'string' ? [] : content.filter((part) => part.type !== 'text'));
 
-function sse(text, finish = 'stop', provider = 'Amazon Bedrock') {
+// The provider the mock names on its stream: one that runs the model asked for.
+let answeredBy = 'Amazon Bedrock';
+function sse(text, finish = 'stop', provider = answeredBy) {
   const chunk = (delta, reason = null, extra = {}) =>
     `data: ${JSON.stringify({ id: 'gen-test', object: 'chat.completion.chunk', created: 1794000000, model: 'anthropic/claude-opus-5.5', provider, choices: [{ index: 0, delta, finish_reason: reason, native_finish_reason: reason }], ...extra })}\n\n`;
   return [
@@ -315,11 +317,12 @@ try {
       const endpoint = (provider, tag) => ({ name: `${provider} | anthropic/claude-haiku-5.5-20261015`, model_id: 'anthropic/claude-haiku-5.5', model_name: 'Anthropic: Claude Haiku 5.5', provider_name: provider, tag, safety_retention: false });
       const safety = { name: 'Google | meta/muse-spark-1.3-20260902', model_id: 'meta/muse-spark-1.3', model_name: 'Meta: Muse Spark 1.3', provider_name: 'Google', tag: 'google-vertex/global', safety_retention: true };
       const textOnly = { ...endpoint('Amazon Bedrock', 'amazon-bedrock'), name: 'Amazon Bedrock | example/reads-text', model_id: 'example/reads-text', model_name: 'Example: Reads Text' };
-      return json(200, { data: [endpoint('Amazon Bedrock', 'amazon-bedrock'), endpoint('Google', 'google-vertex/global'), safety, textOnly] });
+      const deepseek = (provider, tag) => ({ name: `${provider} | deepseek/deepseek-v4.1-flash-1214`, model_id: 'deepseek/deepseek-v4.1-flash-1214', model_name: 'DeepSeek: V4.1 Flash 1214', provider_name: provider, tag, safety_retention: false });
+      return json(200, { data: [endpoint('Amazon Bedrock', 'amazon-bedrock'), endpoint('Google', 'google-vertex/global'), safety, textOnly, deepseek('Fireworks', 'fireworks'), deepseek('Together', 'together')] });
     }
     if (path.startsWith('/api/v1/models/')) {
-      const id = ['anthropic/claude-haiku-5.5', 'example/keeps-data', 'meta/muse-spark-1.3', 'example/reads-text'].find((known) => path === `/api/v1/models/${known}/endpoints`);
-      const input_modalities = id === 'example/reads-text' ? ['text'] : ['text', 'image', 'file'];
+      const id = ['anthropic/claude-haiku-5.5', 'deepseek/deepseek-v4.1-flash-1214', 'example/keeps-data', 'meta/muse-spark-1.3', 'example/reads-text'].find((known) => path === `/api/v1/models/${known}/endpoints`);
+      const input_modalities = { 'example/reads-text': ['text'], 'deepseek/deepseek-v4.1-flash-1214': ['text', 'image'] }[id] ?? ['text', 'image', 'file'];
       return id
         ? json(200, { data: { id, architecture: { modality: 'text+image+file->text', input_modalities, output_modalities: ['text'] }, endpoints: [] } })
         : json(404, { error: { message: 'Not Found', code: 404 } });
@@ -327,6 +330,7 @@ try {
     if (headers.authorization !== 'Bearer sk-or-test-fake') return json(401, { error: { message: 'User not found.', code: 401 } });
     if (path === '/api/v1/key') return json(200, { data: { label: 'sk-or-...ake', limit: null, limit_remaining: null, usage: 0, is_free_tier: false } });
     const body = request.postDataJSON();
+    answeredBy = body.model.startsWith('deepseek/') ? 'Fireworks' : 'Amazon Bedrock';
     // The template guess the panel makes before Enter: kept apart from the edits.
     if (/For now, write only the first line/.test(textOf(body.messages[1].content))) {
       guesses.push(body);
@@ -545,12 +549,12 @@ try {
     await problem.waitFor({ state: 'detached' });
     // Restoring checks the model again; wait for that check to finish clean.
     await page.waitForFunction(() => document.querySelector('#check').innerText === '');
-    assert.equal(await label('Model').inputValue(), 'anthropic/claude-haiku-5.5');
+    assert.equal(await label('Model').inputValue(), 'deepseek/deepseek-v4.1-flash-1214');
     assert.equal(await page.getByRole('button', { name: 'Restore the default model' }).isVisible(), false);
     // Emptied, a field shows its default again.
     await label('Model').fill('');
     await label('About you').focus();
-    assert.equal(await label('Model').inputValue(), 'anthropic/claude-haiku-5.5');
+    assert.equal(await label('Model').inputValue(), 'deepseek/deepseek-v4.1-flash-1214');
 
     // The everyday settings are up front; the rest wait under Advanced.
     assert.equal(await label('How it edits').isVisible(), false);
@@ -620,10 +624,10 @@ try {
 
     const { headers, body, prompt } = calls.at(-1);
     assert.equal(headers.authorization, 'Bearer sk-or-test-fake');
-    assert.equal(body.model, 'anthropic/claude-haiku-5.5');
+    assert.equal(body.model, 'deepseek/deepseek-v4.1-flash-1214');
     assert.equal(body.stream, true);
-    assert.deepEqual(body.reasoning, { effort: 'low' });
-    assert.deepEqual(body.provider, { zdr: true, data_collection: 'deny', only: ['amazon-bedrock', 'google-vertex/global'] }, 'only endpoints that keep no data');
+    assert.deepEqual(body.reasoning, { effort: 'none' });
+    assert.deepEqual(body.provider, { zdr: true, data_collection: 'deny', only: ['fireworks', 'together'] }, 'only endpoints that keep no data');
     assert.deepEqual(body.messages.map((m) => m.role), ['system', 'user']);
     // The system message is the fixed contract, then the writer's own settings from Options.
     const system = body.messages[0].content;
@@ -1357,7 +1361,7 @@ try {
     await waitFor(async () => (await worker.evaluate(() => chrome.storage.local.get('lessons'))).lessons === LESSONS, 'the lessons to update');
     const fold = calls.at(-1).body;
     assert.match(fold.messages[1].content, /^<lessons>\n\(none yet\)\n<\/lessons>\n\n<before>\nHi Dana,[\s\S]*<after>\nHi Dana,\n\nSure thing/);
-    assert.deepEqual(fold.provider, { zdr: true, data_collection: 'deny', only: ['amazon-bedrock', 'google-vertex/global'] });
+    assert.deepEqual(fold.provider, { zdr: true, data_collection: 'deny', only: ['fireworks', 'together'] });
 
     // The next request shows the model how the writer edits.
     const next = await open('fresh');
@@ -1551,32 +1555,28 @@ try {
     assert.equal(pdf.file.filename, 'terms.pdf');
     assert.match(pdf.file.file_data, /^data:application\/pdf;base64,/);
     assert.deepEqual(sent.plugins, [{ id: 'file-parser', pdf: { engine: 'native' } }], 'the model reads the PDF itself');
+    assert.equal(sent.model, 'anthropic/claude-haiku-5.5', 'the default model reads no PDFs, so this edit goes to one that does');
+    assert.deepEqual(sent.provider.only, ['amazon-bedrock', 'google-vertex/global']);
     assert.equal(await page.getByRole('alert').count(), 0, 'the old problem is gone');
     await page.keyboard.press('Escape');
     await page.close();
   });
 
-  await test('a model that cannot read images says so, and keeps the image for another try', async () => {
+  await test('a model that cannot read images hands that edit to one that can', async () => {
     const page = await open('fresh');
     await start(page);
     await page.getByRole('button', { name: 'Replace draft' }).waitFor();
     await worker.evaluate(() => chrome.storage.local.set({ model: 'example/reads-text' }));
     await pasteImage(page);
     await page.locator('.file:not(.reading)').waitFor();
-    const before = calls.length;
     await page.keyboard.type('shorter');
     await page.keyboard.press('Enter');
-    await page.getByRole('alert').waitFor();
-    assert.equal(await page.getByRole('alert').innerText(), `"example/reads-text" can't read images. Remove them, or pick a model that can in Options.`);
-    assert.equal(await page.getByRole('button', { name: 'Open Options' }).isVisible(), true);
-    assert.equal(calls.length, before, 'nothing was sent');
-    assert.equal(await page.locator('.file').count(), 1, 'the image is back, ready to resend');
-    assert.equal(await page.locator('textarea[slot="input"]').inputValue(), 'shorter');
-    await worker.evaluate(() => chrome.storage.local.remove('model'));
-    await page.locator('textarea[slot="input"]').focus();
-    await page.keyboard.press('Enter');
     await waitFor(async () => (await shownText(page)) === rendered(SHORTER), 'the shorter version');
-    assert.equal(partsOf(calls.at(-1).body.messages.at(-1).content)[0].type, 'image_url');
+    const { body } = calls.at(-1);
+    assert.equal(body.model, 'anthropic/claude-haiku-5.5');
+    assert.equal(partsOf(body.messages.at(-1).content)[0].type, 'image_url');
+    assert.equal(await page.getByRole('alert').count(), 0);
+    await worker.evaluate(() => chrome.storage.local.remove('model'));
     await page.keyboard.press('Escape');
     await page.close();
   });
